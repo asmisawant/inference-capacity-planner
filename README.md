@@ -48,8 +48,8 @@ The columns, per replica:
 
 - **Busy slots (max_num_seqs)**: requests in flight on average, and the engine's
   concurrency limit to set.
-- **TTFT ms p90 (× margin)**: the predicted p90 under this load, after the per-GPU safety
-  margin learned from load tests.
+- **TTFT ms p90 (× margin)** and **TPOT ms (× margin)**: predictions under this load, after
+  the per-GPU safety margins learned from load tests.
 - **Run**: the benchmark run the curves come from.
 
 More options:
@@ -59,6 +59,12 @@ More options:
 # predicted from it (gated models such as Llama need HF_TOKEN)
 capacity-planner recommend --model meta-llama/Llama-3.1-8B-Instruct \
     --prompt 2048 --output 256 --rps 20 --ttft-ms 300 --tpot-ms 30
+
+# Real traffic mixes lengths: give the spread, or a file of observed (prompt, output)
+# token counts (CSV with a header, or JSON lines)
+capacity-planner recommend --prompt 1024 --output 256 --prompt-cv 1.0 --output-cv 0.8 \
+    --rps 5 --ttft-ms 500 --tpot-ms 50
+capacity-planner recommend --lengths requests.csv --rps 5 --ttft-ms 500 --tpot-ms 50
 
 # Only some GPUs, engines or quantizations; JSON for scripts
 capacity-planner recommend --prompt 512 --output 512 --rps 50 --ttft-ms 5000 --tpot-ms 200 \
@@ -92,8 +98,9 @@ All predictions in those checks were committed before the GPU runs that tested t
    - Any other model uses its own roofline with these corrections. They were learned on
      Qwen2.5-7B and checked on other models.
 4. **Queueing.** Requests arrive at random. Each replica is a queue with `max_num_seqs`
-   slots, prompts wait for each other's prefill, and the serving path adds a fixed
-   overhead. Load tests set the overhead and a per-GPU margin on the p90.
+   slots, prompts wait for each other's prefill, and the serving path adds a fixed overhead.
+   With mixed lengths, service times vary, which lengthens both waits and spreads TTFT.
+   Load tests set the overhead and per-GPU margins on p90 TTFT and on TPOT.
 5. **Search.** Every engine × GPU × quantization × GPUs-per-replica is sized: the largest
    batch that meets TPOT, then the fewest replicas whose p90 TTFT meets the target. The
    cheapest wins. On a tie, the planner prefers a measured configuration, then a
@@ -105,8 +112,8 @@ All predictions in those checks were committed before the GPU runs that tested t
 - **Engines:** vLLM 0.30.0 and SGLang 0.5.21, with prefix caching off.
 - **Models:** dense decoder-only transformers. Mixture-of-experts and multimodal
   configs are refused, not guessed.
-- **Traffic:** fixed prompt and output lengths with random (Poisson) arrivals. Real traffic
-  with mixed lengths or shared prompt prefixes is not modelled yet.
+- **Traffic:** random (Poisson) arrivals with fixed or mixed prompt and output lengths.
+  Shared prompt prefixes (prefix caching) and bursty or time-varying load are not modelled yet.
 - **Quality:** FP8 and AWQ are treated as acceptable when cheaper. Check model quality
   for your task before using them.
 

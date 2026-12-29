@@ -13,7 +13,7 @@ GitHub Actions run that produced them; roofline numbers are ideal bounds.
 5. **Load-test recommendations for those models** under `vllm serve` (done).
 6. **SGLang as a second engine**: benchmark, calibrate, load-test, and let the recommender choose the engine (done).
 7. **Usable as a tool**: any Hugging Face model, `pip install`, one CLI (done).
-8. **Mixed prompt and output lengths**: model the spread of real traffic and load-test it (in progress).
+8. **Mixed prompt and output lengths**: model the spread of real traffic, load-test it, and add a TPOT safety margin (done).
 
 
 ## Rule for numbers
@@ -761,6 +761,31 @@ predicts for the same replica and load, from the means alone.
 | Chat assistant ±90% | A100-80GB bf16 (SGLang) | 1004 (–) / 255 (–) | 5, 97 | 136 / 111 / 119 | 273 / 251 / 212 | 21.2 / 21.2 / 18.1 | yes | [071-a100-80gb-sglang-serve-qwen7b-bf16-chat-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
 <!-- END GENERATED: serve_mixed_check -->
 
+What the four runs (068–071) show:
+
+- **Three of four met their targets.** On the two vLLM runs that kept up, the spread-aware
+  p90 TTFT landed within 5% of the measurement, and the fixed-length prediction within 12%.
+  At these loads the two models differ by only 10–20 ms, so modelling the spread matters
+  less here than the other error sources. On the SGLang run both predicted high.
+- **The offline batch replica fell behind.** It was planned at 93% of its slots. Time per
+  output token came in at 63 ms against 46 predicted; the fixed-length model's 39 ms was
+  further off. That cut capacity to 7.3 of the 10 offered requests per second, and the
+  queue grew for the whole run: p90 TTFT reached 24 s.
+  - The step between tokens (median ITL 29.5 ms) was close to the offline measurement.
+    The extra time per token came from other requests' prefills interleaving with ~256
+    decodes, which cost more than idle-engine prefills predict.
+  - The planner had a safety margin on p90 TTFT but none on TPOT. Near saturation, a
+    TPOT error turns straight into a queue that never drains.
+- **Fix: a TPOT margin.** The planner now learns a TPOT margin per GPU and engine (worst
+  measured ÷ predicted median TPOT over the serve runs, at least 1) and sizes queues with
+  TPOT × margin.
+  - A run that completed under 85% of its offered rate is left out of the TTFT margins:
+    its tail measures a capacity failure, which the TPOT margin now covers.
+  - Only 070 is affected. Every other run completed at least 90%.
+- vLLM's load tool records per-request lengths only with `--save-detailed`, which these
+  runs did not pass. Their "lengths sent" are means from the token totals. Later runs
+  record the spread too.
+
 **Checking the TPOT margin.** Two runs the margin wasn't fitted on: the offline workload on
 the A100-40GB at the replica count the planner now gives it, and the planner's cheapest
 choice for that workload, on H100. Predictions were frozen in
@@ -772,3 +797,13 @@ choice for that workload, on H100. Predictions were frozen in
 | Offline batch generation ±90% | A100-40GB bf16 | 529 (0.51) / 514 (0.51) | 7.143, 256 | 118 / 105 / 140 | 181 / 166 / 220 | 25.0 / 23.8 / 28.5 | yes | [072-a100-40gb-serve-qwen7b-bf16-offline-mixed-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52632604508) |
 | Offline batch generation ±90% | H100 bf16 | 523 (0.51) / 508 (0.54) | 16.667, 256 | 72 / 67 / 44 | 95 / 89 / 60 | 11.1 / 10.5 / 9.0 | yes | [073-h100-serve-qwen7b-bf16-offline-mixed-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52632604508) |
 <!-- END GENERATED: serve_mixed_holdout -->
+
+Both held:
+
+- **The A100-40GB replica now kept up.** The planner gives it 7 replicas (was 5), at 7.1
+  req/s each. The busiest moment had 139 requests in flight out of 256 slots. TPOT was only
+  14% over the raw prediction, where the margin allows 36%. So the margin is cautious at this
+  load: 7 replicas is safe, and 6 might have been enough.
+- **The planner's cheapest choice for the workload (3× H100) had room to spare.**
+- Both runs recorded the lengths they sent: means within 4% of the plan, CVs 0.51–0.54
+  against 0.52.

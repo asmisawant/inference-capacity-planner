@@ -550,7 +550,10 @@ def serve_runs(results: list[dict], configs: list[MeasuredConfig]) -> list[tuple
     return out
 
 
-KEPT_UP = 0.9  # achieved / offered request rate below which a serve run counts as overloaded
+# Achieved / offered request rate below which a serve run counts as overloaded. Completions
+# lag arrivals by the drain of the last requests (a ~15 s service time gives run 072 0.90
+# while it kept up); the one run that fell behind (070) completed 0.73. Every other run: >= 0.90.
+KEPT_UP = 0.85
 
 
 def serve_calibration(

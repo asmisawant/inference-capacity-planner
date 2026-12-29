@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -15,6 +16,10 @@ DTYPE_BYTES = {"bf16": 2.0, "fp16": 2.0, "fp8": 1.0, "int8": 1.0}
 
 class UnsupportedModel(ValueError):
     """The config is not one the roofline formulas cover."""
+
+
+class HubError(RuntimeError):
+    """The Hugging Face Hub could not be reached or refused the request for now."""
 
 
 # Keys whose presence (non-zero) marks a mixture-of-experts model.
@@ -197,17 +202,25 @@ def fetch_hub_config(repo: str, revision: str = "main") -> dict:
     token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            cfg = json.loads(resp.read())
-    except urllib.error.HTTPError as e:
-        if e.code in (401, 403):
-            raise PermissionError(
-                f"{repo} is gated or private: accept its license on huggingface.co and set HF_TOKEN"
-            ) from None
-        if e.code == 404:
-            raise KeyError(f"no config.json for {repo!r} on the Hugging Face Hub") from None
-        raise
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                cfg = json.loads(resp.read())
+            break
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                raise PermissionError(
+                    f"{repo} is gated or private: accept its license on huggingface.co and set HF_TOKEN"
+                ) from None
+            if e.code == 404:
+                raise KeyError(f"no config.json for {repo!r} on the Hugging Face Hub") from None
+            if e.code == 429 and attempt == 0:  # rate-limited: wait as asked (capped), once
+                time.sleep(min(float(e.headers.get("Retry-After") or 5) if e.headers else 5, 30))
+                continue
+            hint = " Setting HF_TOKEN raises the Hub's rate limit." if e.code == 429 and not token else ""
+            raise HubError(f"Hugging Face Hub returned HTTP {e.code} for {repo}.{hint} Try again shortly.") from None
+        except urllib.error.URLError as e:
+            raise HubError(f"could not reach huggingface.co for {repo}: {e.reason}") from None
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(cfg))
     return cfg

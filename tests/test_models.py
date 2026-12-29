@@ -142,3 +142,31 @@ def test_recommend_for_a_hub_model(hub):
     feasible = [r for r in recs if r.feasible]
     assert feasible and all(r.predicted for r in recs)
     assert not any(r.quant == "awq-int4" for r in recs)  # no known AWQ checkpoint
+
+
+def test_rate_limit_is_retried_once_then_reported(monkeypatch, tmp_path):
+    calls = []
+
+    def urlopen(req, timeout=None):
+        calls.append(req)
+        if len(calls) == 1 or req.full_url.endswith("busy/model/resolve/main/config.json"):
+            raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {"Retry-After": "0"}, None)
+        return io.BytesIO(json.dumps(LLAMA_8B).encode())
+
+    monkeypatch.setattr(M.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(M.time, "sleep", lambda s: None)
+    monkeypatch.setenv("CAPACITY_PLANNER_CACHE", str(tmp_path))
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    assert M.load_model("owner/model").num_layers == 32 and len(calls) == 2  # retried
+    with pytest.raises(M.HubError, match="HF_TOKEN raises"):
+        M.load_model("busy/model")
+
+
+def test_offline_is_one_line(monkeypatch, tmp_path):
+    def urlopen(req, timeout=None):
+        raise urllib.error.URLError("Name or service not known")
+
+    monkeypatch.setattr(M.urllib.request, "urlopen", urlopen)
+    monkeypatch.setenv("CAPACITY_PLANNER_CACHE", str(tmp_path))
+    with pytest.raises(M.HubError, match="could not reach huggingface.co"):
+        M.load_model("owner/model")

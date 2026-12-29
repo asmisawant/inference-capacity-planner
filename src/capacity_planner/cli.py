@@ -14,7 +14,7 @@ import os
 import sys
 
 from .gpus import GPUS
-from .models import DEFAULT_MODEL, UnsupportedModel, is_benchmarked, load_model, registry, resolve_model
+from .models import DEFAULT_MODEL, HubError, UnsupportedModel, is_benchmarked, load_model, registry, resolve_model
 from .recommend import (
     ENGINE_LABELS,
     QUANT_PREFERENCE,
@@ -166,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     except BrokenPipeError:  # e.g. piped into `head`
         sys.stdout = open(os.devnull, "w")
         return 0
-    except (KeyError, PermissionError, UnsupportedModel) as e:
+    except (KeyError, PermissionError, UnsupportedModel, HubError) as e:
         msg = e.args[0] if e.args else str(e)
         print(f"capacity-planner: {msg}", file=sys.stderr)
         return 2

@@ -14,6 +14,7 @@ GitHub Actions run that produced them; roofline numbers are ideal bounds.
 6. **SGLang as a second engine**: benchmark, calibrate, load-test, and let the recommender choose the engine (done).
 7. **Usable as a tool**: any Hugging Face model, `pip install`, one CLI (done).
 8. **Mixed prompt and output lengths**: model the spread of real traffic, load-test it, and add a TPOT safety margin (done).
+9. **Mixture-of-experts models**: model expert weights and reads, predict two MoE models, and check the predictions against runs (in progress).
 
 
 ## Rule for numbers
@@ -827,3 +828,34 @@ Both held:
 - **The planner's cheapest choice for the workload (3× H100) had room to spare.**
 - Both runs recorded the lengths they sent: means within 4% of the plan, CVs 0.51–0.54
   against 0.52.
+
+## Mixture-of-experts models (step 9)
+
+A mixture-of-experts (MoE) layer replaces the MLP with many expert MLPs, and a router sends
+each token to a few of them. The roofline now models that:
+
+- **Memory holds every expert.** Parameter counts match the checkpoints exactly: Qwen3-30B-A3B
+  has 30.53B parameters, 3.35B of them active per token; OLMoE-1B-7B has 6.92B, 1.28B active.
+- **Compute follows the active parameters.**
+- **Memory reads depend on the batch.** A forward pass over N tokens reads the shared weights
+  plus, per MoE layer, the experts those tokens route to. With E experts, k chosen per token,
+  and routing treated as uniform, that is E (1 − (1 − k/E)^N) experts. One token reads k of
+  them; a long prompt or a big batch reads nearly all.
+
+So an MoE model's decode step should start far below a dense model of the same size and climb
+with the batch until every expert is read. Predictions for two MoE models use the same
+corrections learned on dense Qwen2.5-7B, and were frozen in `predictions/transfer-moe.json`
+before the runs:
+
+- **Qwen3-30B-A3B-Instruct-2507:** 128 experts, 8 per token.
+- **OLMoE-1B-7B-0125-Instruct:** 64 experts, 8 per token.
+
+<!-- BEGIN GENERATED: transfer_check_moe -->
+| Model | GPUs | Quant | KV tokens: predicted / measured | Non-KV overhead GiB: Qwen-7B / measured | TTFT ms at 1024: predicted / measured | TTFT worst error: transfer / roofline | Decode step ms at batch 1: predicted / measured | Decode worst error: transfer / roofline | Run |
+|---|---|---|---:|---:|---:|---:|---:|---:|---|
+| Qwen3-30B-A3B-Instruct | H100 | bf16 | 137,567 / – | – | 30 / – | – | 2.7 / – | – | not run yet |
+| Qwen3-30B-A3B-Instruct | H100 | fp8 | 441,835 / – | – | 22 / – | – | 2.0 / – | – | not run yet |
+| Qwen3-30B-A3B-Instruct | A100-80GB | bf16 | 143,574 / – | – | 46 / – | – | 4.4 / – | – | not run yet |
+| OLMoE-1B-7B-Instruct | L4 | bf16 | 37,251 / – | – | 64 / – | – | 10.0 / – | – | not run yet |
+| OLMoE-1B-7B-Instruct | A100-80GB | bf16 | 467,986 / – | – | 15 / – | – | 1.7 / – | – | not run yet |
+<!-- END GENERATED: transfer_check_moe -->

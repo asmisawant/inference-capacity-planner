@@ -57,11 +57,11 @@ def test_frozen_predictions_cover_targets():
         assert p["decode_step_s"] and set(p["ttft_s"]) == {str(x) for x in tr.TTFT_PROMPT_LENS}
 
 
-def test_write_refuses_to_overwrite(tmp_path):
-    out = tmp_path / "p.json"
-    out.write_text("{}")
-    with pytest.raises(SystemExit, match="frozen"):
-        tr.main(["--write", str(out)])
+def test_write_refuses_to_overwrite():
+    for name, (_, path) in tr.SETS.items():
+        if path.exists():
+            with pytest.raises(SystemExit, match="frozen"):
+                tr.main(["--set", name, "--write"])
 
 
 def test_comparison_table():

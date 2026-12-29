@@ -230,6 +230,20 @@ def prediction(target: Target, results: list[dict] | None = None) -> dict:
     }
 
 
+# Step 9, mixture of experts: two MoE models, predicted from their configs with the same
+# dense-model (Qwen2.5-7B) corrections. Qwen3-30B-A3B (128 experts, 8 per token) tests how
+# decode cost grows with the batch as more experts are touched; OLMoE-1B-7B (64, 8) fits a 24 GB L4.
+MOE_TARGETS = (
+    Target("Qwen3-30B-A3B-Instruct", "H100", "bf16"),
+    Target("Qwen3-30B-A3B-Instruct", "H100", "fp8"),
+    Target("Qwen3-30B-A3B-Instruct", "A100-80GB", "bf16"),
+    Target("OLMoE-1B-7B-Instruct", "L4", "bf16"),
+    Target("OLMoE-1B-7B-Instruct", "A100-80GB", "bf16"),
+)
+MOE_PREDICTIONS = PREDICTIONS.parent / "transfer-moe.json"
+SETS = {"step4": (TARGETS, PREDICTIONS), "moe": (MOE_TARGETS, MOE_PREDICTIONS)}
+
+
 def predictions(targets=TARGETS, results: list[dict] | None = None) -> dict:
     results = load_results() if results is None else results
     return {
@@ -320,14 +334,16 @@ def overhead_gib(run: dict) -> float:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--write", type=Path, help="freeze predictions for TARGETS to this file")
+    ap.add_argument("--set", choices=sorted(SETS), default="step4")
+    ap.add_argument("--write", action="store_true", help="freeze this set's predictions to its file")
     args = ap.parse_args(argv)
-    data = predictions()
+    targets, path = SETS[args.set]
+    if args.write and path.exists():
+        raise SystemExit(f"{path} exists; predictions are frozen once committed")
+    data = predictions(targets)
     if args.write:
-        if args.write.exists():
-            raise SystemExit(f"{args.write} exists; predictions are frozen once committed")
-        args.write.parent.mkdir(parents=True, exist_ok=True)
-        args.write.write_text(json.dumps(data, indent=2) + "\n")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2) + "\n")
     for k, p in data["predictions"].items():
         ttft = ", ".join(f"{v * 1e3:.0f}" for v in p["ttft_s"].values())
         step = ", ".join(f"{b}:{v * 1e3:.1f}" for b, v in p["decode_step_s"].items())

@@ -533,6 +533,58 @@
       "suite": "sglang",
       "quant": "bf16",
       "model": "Granite-3.1-8B-Instruct"
+    },
+    {
+      "id": "068-a100-40gb-serve-qwen7b-bf16-chat-mixed",
+      "gpu": "A100-40GB",
+      "suite": "serve",
+      "quant": "bf16",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 5.0,
+        "max_num_seqs": 109,
+        "range_ratio": 0.9
+      }
+    },
+    {
+      "id": "069-h100-serve-qwen7b-bf16-longctx-mixed",
+      "gpu": "H100",
+      "suite": "serve",
+      "quant": "bf16",
+      "serve": {
+        "prompt": 2048,
+        "output": 256,
+        "rps": 10.0,
+        "max_num_seqs": 98,
+        "range_ratio": 0.75
+      }
+    },
+    {
+      "id": "070-a100-40gb-serve-qwen7b-bf16-offline-mixed",
+      "gpu": "A100-40GB",
+      "suite": "serve",
+      "quant": "bf16",
+      "serve": {
+        "prompt": 512,
+        "output": 512,
+        "rps": 10.0,
+        "max_num_seqs": 256,
+        "range_ratio": 0.9
+      }
+    },
+    {
+      "id": "071-a100-80gb-sglang-serve-qwen7b-bf16-chat-mixed",
+      "gpu": "A100-80GB",
+      "suite": "sglang-serve",
+      "quant": "bf16",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 5.0,
+        "max_num_seqs": 97,
+        "range_ratio": 0.9
+      }
     }
   ]
 }

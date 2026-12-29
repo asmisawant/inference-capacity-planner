@@ -43,6 +43,7 @@ def as_dict(r: Recommendation, w: Workload) -> dict:
         "source_run": r.run_id,
         "predicted": r.predicted,  # curves transferred from Qwen2.5-7B, not measured for this model
         "load_tested": r.load_tested,  # the engine has its own serve runs (overhead and margins)
+        "extrapolated": r.extrapolated,  # some requests longer than the benchmarked 4,096-token context
     }
     if not r.feasible:
         return {**out, "reason": r.reason}
@@ -63,8 +64,49 @@ def as_dict(r: Recommendation, w: Workload) -> dict:
     }
 
 
+PROMPT_KEYS = ("prompt", "prompt_tokens", "input", "input_tokens", "prompt_len")
+OUTPUT_KEYS = ("output", "output_tokens", "completion_tokens", "output_len")
+
+
+def read_length_pairs(path: str) -> list[tuple[int, int]]:
+    """(prompt, output) token counts from a CSV with a header, or JSON lines. Columns or keys:
+    prompt (or prompt_tokens, input_tokens, ...) and output (or output_tokens,
+    completion_tokens, ...)."""
+    import csv
+
+    def pick(row: dict, keys: tuple[str, ...]) -> int:
+        for k in keys:
+            if k in row and str(row[k]).strip() != "":
+                return int(float(row[k]))
+        raise ValueError(f"{path}: a row has none of {', '.join(keys)}")
+
+    with open(path) as fh:
+        text = fh.read()
+    if text.lstrip().startswith("{"):
+        rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    else:
+        rows = list(csv.DictReader(text.splitlines()))
+    pairs = [(pick(r, PROMPT_KEYS), pick(r, OUTPUT_KEYS)) for r in rows]
+    if not pairs:
+        raise ValueError(f"{path}: no rows")
+    return pairs
+
+
+def workload(a: argparse.Namespace) -> Workload:
+    slo = dict(rps=a.rps, ttft_slo_s=a.ttft_ms / 1e3, tpot_slo_s=a.tpot_ms / 1e3)
+    if a.lengths:
+        return Workload.from_pairs(read_length_pairs(a.lengths), **slo)
+    if a.prompt is None or a.output is None:
+        raise ValueError("give --prompt and --output (means, with an optional spread), or --lengths FILE")
+    if a.range_ratio:
+        return Workload.uniform(a.prompt, a.output, a.range_ratio, **slo)
+    if a.prompt_cv or a.output_cv:
+        return Workload.lognormal(a.prompt, a.prompt_cv, a.output, a.output_cv, **slo)
+    return Workload(a.prompt, a.output, **slo)
+
+
 def cmd_recommend(a: argparse.Namespace) -> int:
-    w = Workload(a.prompt, a.output, a.rps, a.ttft_ms / 1e3, a.tpot_ms / 1e3)
+    w = workload(a)
     entry = resolve_model(a.model)
     load_model(entry.name)  # fail early on an unknown, gated or unsupported model
     recs = recommend(
@@ -78,8 +120,9 @@ def cmd_recommend(a: argparse.Namespace) -> int:
                 "model": entry.name,
                 "benchmarked": is_benchmarked(entry.name),
                 "workload": {
-                    "prompt_tokens": w.prompt_len, "output_tokens": w.output_len, "requests_per_s": w.rps,
-                    "ttft_p90_target_ms": a.ttft_ms, "tpot_target_ms": a.tpot_ms,
+                    "prompt_tokens_mean": round(w.mean_prompt, 1), "output_tokens_mean": round(w.mean_output, 1),
+                    "prompt_tokens_cv": round(w.cv("prompt"), 3), "output_tokens_cv": round(w.cv("output"), 3),
+                    "requests_per_s": w.rps, "ttft_p90_target_ms": a.ttft_ms, "tpot_target_ms": a.tpot_ms,
                 },
                 "recommendations": [as_dict(r, w) for r in recs],
             },
@@ -143,8 +186,18 @@ def parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("recommend", help="cheapest GPU + serving config that meets the targets")
     r.add_argument("--model", default=DEFAULT_MODEL, help="Hugging Face repo id or a benchmarked model's name")
-    r.add_argument("--prompt", type=int, required=True, help="prompt tokens per request")
-    r.add_argument("--output", type=int, required=True, help="output tokens per request")
+    r.add_argument("--prompt", type=int, help="prompt tokens per request (the mean, with a spread below)")
+    r.add_argument("--output", type=int, help="output tokens per request (the mean, with a spread below)")
+    spread = r.add_mutually_exclusive_group()
+    spread.add_argument("--lengths", metavar="FILE",
+                        help="observed (prompt, output) token counts, CSV with a header or JSON lines; "
+                        "replaces --prompt/--output")
+    spread.add_argument("--range-ratio", type=float, default=0.0, metavar="R",
+                        help="lengths uniform in [L(1-R), L(1+R)], like vllm bench serve's random dataset")
+    r.add_argument("--prompt-cv", type=float, default=0.0, metavar="CV",
+                   help="log-normal prompt lengths with this coefficient of variation (std / mean)")
+    r.add_argument("--output-cv", type=float, default=0.0, metavar="CV",
+                   help="log-normal output lengths with this coefficient of variation")
     r.add_argument("--rps", type=float, required=True, help="requests per second, all replicas together")
     r.add_argument("--ttft-ms", type=float, required=True, help="p90 time-to-first-token target")
     r.add_argument("--tpot-ms", type=float, required=True, help="time-per-output-token target")
@@ -166,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     except BrokenPipeError:  # e.g. piped into `head`
         sys.stdout = open(os.devnull, "w")
         return 0
-    except (KeyError, PermissionError, UnsupportedModel, HubError) as e:
+    except (KeyError, PermissionError, UnsupportedModel, HubError, ValueError, OSError) as e:
         msg = e.args[0] if e.args else str(e)
         print(f"capacity-planner: {msg}", file=sys.stderr)
         return 2

@@ -57,3 +57,27 @@ def test_impossible_targets(capsys):
 def test_listings(capsys, cmd):
     rc, out, _ = run(capsys, cmd)
     assert rc == 0 and ("Qwen2.5-32B-Instruct" in out if cmd == "models" else "H100" in out)
+
+
+def test_traffic_shapes(capsys, tmp_path):
+    base = ["recommend", "--rps", "5", "--ttft-ms", "500", "--tpot-ms", "50", "--json"]
+    rc, out, _ = run(capsys, *base, "--prompt", "1024", "--output", "256", "--range-ratio", "0.9")
+    wl = json.loads(out)["workload"]
+    assert rc == 0 and wl["prompt_tokens_cv"] == pytest.approx(0.52, abs=0.01)
+    rc, out, _ = run(capsys, *base, "--prompt", "1024", "--output", "256", "--prompt-cv", "0.5")
+    wl = json.loads(out)["workload"]
+    assert rc == 0 and wl["output_tokens_cv"] == 0 and 0.4 < wl["prompt_tokens_cv"] < 0.55
+    csv = tmp_path / "lens.csv"
+    csv.write_text("prompt_tokens,completion_tokens\n100,10\n300,30\n")
+    jsonl = tmp_path / "lens.jsonl"
+    jsonl.write_text('{"prompt": 100, "output": 10}\n{"prompt": 300, "output": 30}\n')
+    for f in (csv, jsonl):
+        rc, out, _ = run(capsys, *base, "--lengths", str(f))
+        wl = json.loads(out)["workload"]
+        assert rc == 0 and (wl["prompt_tokens_mean"], wl["output_tokens_mean"]) == (200, 20)
+    rc, _, err = run(capsys, *base)
+    assert rc == 2 and "--lengths FILE" in err
+    bad = tmp_path / "bad.csv"
+    bad.write_text("a,b\n1,2\n")
+    rc, _, err = run(capsys, *base, "--lengths", str(bad))
+    assert rc == 2 and "none of" in err

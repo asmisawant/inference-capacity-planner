@@ -190,8 +190,12 @@ def test_infeasible_reasons(config):
     tight = rec.Workload(1024, 256, rps=1, ttft_slo_s=0.001, tpot_slo_s=1)
     r = rec.evaluate(config, tight)
     assert not r.feasible and "TTFT" in r.reason
-    too_long = rec.Workload(4000, 512, rps=1, ttft_slo_s=1, tpot_slo_s=1)
-    assert "max_model_len" in rec.evaluate(config, too_long).reason
+    # Past the benchmarked 4,096-token context: planned, flagged as extrapolated.
+    longer = rec.evaluate(config, rec.Workload(4000, 512, rps=1, ttft_slo_s=1, tpot_slo_s=1))
+    assert longer.feasible and longer.extrapolated
+    # Past the model's own context: refused.
+    beyond = rec.Workload(32000, 1024, rps=1, ttft_slo_s=10, tpot_slo_s=1)
+    assert "context" in rec.evaluate(config, beyond).reason
 
 
 def test_kv_cache_limits_batch():

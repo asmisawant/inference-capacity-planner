@@ -530,6 +530,26 @@ Not feasible: L4 vLLM bf16 (misses SLO: TPOT 67.4 ms at batch 1).
 Not feasible: A10G vLLM awq-int4 (misses SLO: TTFT 1089 ms at batch 1); L4 vLLM awq-int4 (misses SLO: TTFT 1442 ms at batch 1, TPOT 65.1 ms at batch 1).
 
 ² never run for this model: curves transferred from the named Qwen2.5-7B run (see "Predicting models we never benchmarked" in docs/benchmarks.md).
+
+**Qwen3-30B-A3B-Instruct, chat assistant:** 1024-token prompts, 256-token outputs, 5 requests/s, TTFT ≤ 500 ms, TPOT ≤ 50 ms.
+
+| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| A100-80GB | SGLang | fp8 | 1 | 2.50 | 0.108 | 0.542 | 43 (96) | 157 (×1.00) | 33.3 (×1.00) | 390,916 | predicted ² from 055-a100-80gb-sglang-fp8 |
+| H100 | vLLM | bf16 | 1 | 3.95 | 0.171 | 0.857 | 49 (103) | 193 (×1.29) | 37.9 (×1.19) | 137,567 | predicted ² from 014-h100-vllm-bf16 |
+| H100 | SGLang | bf16 | 1 | 3.95 | 0.171 | 0.857 | 50 (69) | 131 (×1.00) | 38.4 (×1.19) | 89,067 | predicted ² from 053-h100-sglang-bf16 |
+
+² never run for this model: curves transferred from the named Qwen2.5-7B run (see "Predicting models we never benchmarked" in docs/benchmarks.md).
+
+**OLMoE-1B-7B-Instruct, chat assistant:** 1024-token prompts, 256-token outputs, 5 requests/s, TTFT ≤ 500 ms, TPOT ≤ 50 ms.
+
+| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 31 (117) | 114 (×1.21) | 24.0 (×1.36) | 168,323 | predicted ² from 012-a100-40gb-vllm-bf16 |
+| L4 | vLLM | fp8 | 3 | 2.40 | 0.104 | 0.520 | 18 (26) | 223 (×1.28) | 41.0 (×1.01) | 95,355 | predicted ² from 015-l4-vllm-fp8 |
+| A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 15 (168) | 63 (×1.00) | 11.4 (×1.00) | 429,004 | predicted ² from 052-a100-80gb-sglang-bf16 |
+
+² never run for this model: curves transferred from the named Qwen2.5-7B run (see "Predicting models we never benchmarked" in docs/benchmarks.md).
 <!-- END GENERATED: recommend_other_models -->
 
 ### Do those recommendations hold under real load?

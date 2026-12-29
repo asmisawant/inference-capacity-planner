@@ -16,6 +16,16 @@
       "repo": "Qwen/Qwen2.5-32B-Instruct",
       "file": "qwen2.5-32b-instruct.hf-config.json",
       "awq_repo": "Qwen/Qwen2.5-32B-Instruct-AWQ"
+    },
+    {
+      "name": "Qwen3-30B-A3B-Instruct",
+      "repo": "Qwen/Qwen3-30B-A3B-Instruct-2507",
+      "file": "qwen3-30b-a3b-instruct.hf-config.json"
+    },
+    {
+      "name": "OLMoE-1B-7B-Instruct",
+      "repo": "allenai/OLMoE-1B-7B-0125-Instruct",
+      "file": "olmoe-1b-7b-instruct.hf-config.json"
     }
   ]
 }

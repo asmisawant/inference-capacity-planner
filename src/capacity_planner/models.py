@@ -22,8 +22,9 @@ class HubError(RuntimeError):
     """The Hugging Face Hub could not be reached or refused the request for now."""
 
 
-# Keys whose presence (non-zero) marks a mixture-of-experts model.
-MOE_KEYS = ("num_local_experts", "num_experts", "n_routed_experts", "moe_intermediate_size")
+# Keys that give a mixture-of-experts model's expert count and experts per token.
+EXPERT_COUNT_KEYS = ("num_local_experts", "num_experts", "n_routed_experts")
+EXPERTS_PER_TOKEN_KEYS = ("num_experts_per_tok", "experts_per_token", "moe_topk")
 REQUIRED_KEYS = (
     "hidden_size", "intermediate_size", "num_hidden_layers", "num_attention_heads", "vocab_size",
     "max_position_embeddings",
@@ -43,13 +44,25 @@ class ModelSpec:
     tie_word_embeddings: bool = False
     qkv_bias: bool = True  # biases on the q/k/v projections (Qwen2 has them, Llama/Granite don't)
     head_dim_override: int | None = None  # some configs set head_dim != hidden / heads
+    # Mixture of experts (0 experts: a dense model). An MoE layer replaces the MLP with
+    # num_experts expert MLPs of expert_intermediate_size, a router picks experts_per_token
+    # of them per token, and an optional shared expert runs for every token.
+    num_experts: int = 0
+    experts_per_token: int = 0
+    expert_intermediate_size: int = 0
+    shared_expert_intermediate_size: int = 0
+    moe_layers: int = 0  # how many layers are MoE; the others have a dense MLP of intermediate_size
+    qk_norm_params_per_layer: int = 0  # per-head (Qwen3) or full (OLMoE) q/k RMSNorm weights
 
     @classmethod
     def from_hf_config(cls, name: str, cfg: dict) -> "ModelSpec":
-        """Decoder-only transformer with GQA attention and a gated (SwiGLU) MLP."""
-        moe = [k for k in MOE_KEYS if cfg.get(k)]
-        if moe:
-            raise UnsupportedModel(f"{name}: mixture-of-experts models are not modelled yet (config has {moe[0]})")
+        """Decoder-only transformer with GQA attention and gated (SwiGLU) MLPs, dense or
+        mixture-of-experts (Mixtral, Qwen2/3-MoE, OLMoE, Granite-MoE style)."""
+        if cfg.get("kv_lora_rank"):
+            raise UnsupportedModel(f"{name}: multi-head latent attention (DeepSeek MLA) is not modelled yet")
+        qc = cfg.get("quantization_config") or {}
+        if str(qc.get("quant_method", "")).lower() == "mxfp4":
+            raise UnsupportedModel(f"{name}: natively MXFP4-quantized checkpoints (e.g. gpt-oss) are not modelled yet")
         if "text_config" in cfg:
             raise UnsupportedModel(f"{name}: multimodal configs (text_config) are not modelled yet")
         missing = [k for k in REQUIRED_KEYS if k not in cfg]
@@ -59,10 +72,35 @@ class ModelSpec:
             )
         if cfg.get("mlp_bias"):
             raise UnsupportedModel(f"{name}: MLP biases are not modelled")
+        archs = cfg.get("architectures", [])
         if "attention_bias" in cfg:
             qkv_bias = bool(cfg["attention_bias"])
         else:  # Qwen2 configs don't carry the flag; their q/k/v projections have biases
-            qkv_bias = any(a.startswith("Qwen2") for a in cfg.get("architectures", []))
+            qkv_bias = any(a.startswith("Qwen2") for a in archs)
+        n_experts = next((int(cfg[k]) for k in EXPERT_COUNT_KEYS if cfg.get(k)), 0)
+        moe = {}
+        if n_experts:
+            k = next((int(cfg[x]) for x in EXPERTS_PER_TOKEN_KEYS if cfg.get(x)), 0)
+            if not k:
+                raise UnsupportedModel(f"{name}: mixture-of-experts config without experts per token")
+            step = int(cfg.get("decoder_sparse_step") or 1)
+            dense_only = set(cfg.get("mlp_only_layers") or [])
+            layers = cfg["num_hidden_layers"]
+            moe = dict(
+                num_experts=n_experts,
+                experts_per_token=k,
+                expert_intermediate_size=int(cfg.get("moe_intermediate_size") or cfg["intermediate_size"]),
+                shared_expert_intermediate_size=int(cfg.get("shared_expert_intermediate_size") or 0),
+                moe_layers=sum(1 for i in range(layers) if i not in dense_only and (i + 1) % step == 0),
+            )
+        head_dim = cfg.get("head_dim") or cfg["hidden_size"] // cfg["num_attention_heads"]
+        kv_heads = cfg.get("num_key_value_heads", cfg["num_attention_heads"])
+        if any(a.startswith("Qwen3") for a in archs):  # per-head q_norm and k_norm
+            qk_norm = 2 * head_dim
+        elif any(a.startswith("Olmoe") or a.startswith("Olmo2") for a in archs):  # over the full q and k
+            qk_norm = cfg["num_attention_heads"] * head_dim + kv_heads * head_dim
+        else:
+            qk_norm = 0
         return cls(
             name=name,
             hidden_size=cfg["hidden_size"],
@@ -75,6 +113,8 @@ class ModelSpec:
             tie_word_embeddings=cfg.get("tie_word_embeddings", False),
             qkv_bias=qkv_bias,
             head_dim_override=cfg.get("head_dim"),
+            qk_norm_params_per_layer=qk_norm,
+            **moe,
         )
 
     @property
@@ -91,18 +131,44 @@ class ModelSpec:
 
     # --- parameter counts -------------------------------------------------
     @property
+    def is_moe(self) -> bool:
+        return self.num_experts > 0
+
+    @property
+    def attention_params_per_layer(self) -> int:
+        """q, k, v and o projections."""
+        h = self.hidden_size
+        return h * self.q_dim + 2 * h * self.kv_dim + self.q_dim * h
+
+    @property
+    def expert_params(self) -> int:
+        """One expert's gate, up and down projections."""
+        return 3 * self.hidden_size * self.expert_intermediate_size
+
+    @property
+    def shared_expert_params(self) -> int:
+        return 3 * self.hidden_size * self.shared_expert_intermediate_size
+
+    @property
+    def dense_layers(self) -> int:
+        return self.num_layers - self.moe_layers
+
+    @property
     def linear_params_per_layer(self) -> int:
-        """Weights of the matmuls in one decoder layer (q, k, v, o, gate, up, down)."""
-        h, i = self.hidden_size, self.intermediate_size
-        attn = h * self.q_dim + 2 * h * self.kv_dim + self.q_dim * h
-        mlp = 3 * h * i
-        return attn + mlp
+        """Weights of the matmuls in one dense decoder layer (q, k, v, o, gate, up, down)."""
+        return self.attention_params_per_layer + 3 * self.hidden_size * self.intermediate_size
+
+    @property
+    def router_params(self) -> int:
+        """Routers (and shared-expert gates) of all MoE layers: tiny, kept in BF16."""
+        per_layer = self.hidden_size * self.num_experts + (self.hidden_size if self.shared_expert_intermediate_size else 0)
+        return self.moe_layers * per_layer
 
     @property
     def small_params_per_layer(self) -> int:
-        """Biases and the two RMSNorm weights: tiny, never quantized."""
+        """Biases and the RMSNorm weights: tiny, never quantized."""
         bias = (self.q_dim + 2 * self.kv_dim) if self.qkv_bias else 0
-        return bias + 2 * self.hidden_size
+        return bias + 2 * self.hidden_size + self.qk_norm_params_per_layer
 
     @property
     def embedding_params(self) -> int:
@@ -114,16 +180,48 @@ class ModelSpec:
 
     @property
     def decoder_linear_params(self) -> int:
-        return self.num_layers * self.linear_params_per_layer
+        """Every matmul weight in the decoder layers, all experts included: what memory holds
+        and quantization shrinks."""
+        if not self.is_moe:
+            return self.num_layers * self.linear_params_per_layer
+        moe_mlp = self.num_experts * self.expert_params + self.shared_expert_params
+        return (
+            self.num_layers * self.attention_params_per_layer
+            + self.dense_layers * 3 * self.hidden_size * self.intermediate_size
+            + self.moe_layers * moe_mlp
+        )
+
+    @property
+    def active_linear_params(self) -> int:
+        """Matmul weights one token runs through: for MoE, only its experts_per_token experts."""
+        if not self.is_moe:
+            return self.decoder_linear_params
+        return self.decoder_linear_params - self.moe_layers * (self.num_experts - self.experts_per_token) * self.expert_params
+
+    def distinct_experts(self, tokens: float) -> float:
+        """Expected experts per MoE layer that `tokens` tokens route to, if each picks
+        experts_per_token of num_experts uniformly at random: E (1 - (1 - k/E)^tokens).
+        One token reads k experts; a large batch reads nearly all of them."""
+        if not self.is_moe:
+            return 0.0
+        e, k = self.num_experts, self.experts_per_token
+        return e * (1 - (1 - k / e) ** max(tokens, 0))
 
     @property
     def total_params(self) -> int:
         return (
             self.embedding_params
-            + self.num_layers * (self.linear_params_per_layer + self.small_params_per_layer)
+            + self.decoder_linear_params
+            + self.router_params
+            + self.num_layers * self.small_params_per_layer
             + self.hidden_size  # final norm
             + self.lm_head_params
         )
+
+    @property
+    def active_params(self) -> int:
+        """Parameters one token uses (the 'A3B' in a model name): total minus unused experts."""
+        return self.total_params - (self.decoder_linear_params - self.active_linear_params)
 
     @property
     def non_embedding_params(self) -> int:
@@ -141,8 +239,9 @@ class ModelSpec:
         return 2 * self.num_layers * heads * self.head_dim * DTYPE_BYTES[kv_dtype]
 
     def linear_flops_per_token(self, include_lm_head: bool = True) -> float:
-        """2 FLOPs (multiply + add) per weight per token for every matmul."""
-        params = self.decoder_linear_params
+        """2 FLOPs (multiply + add) per weight per token for every matmul (for MoE, the
+        token's own experts only)."""
+        params = self.active_linear_params
         if include_lm_head:
             params += self.vocab_size * self.hidden_size
         return 2.0 * params

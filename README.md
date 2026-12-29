@@ -32,15 +32,15 @@ $ capacity-planner recommend --model Qwen/Qwen2.5-7B-Instruct \
     --prompt 1024 --output 256 --rps 5 --ttft-ms 500 --tpot-ms 50
 Qwen2.5-7B-Instruct: 1024-token prompts, 256-token outputs, 5 requests/s, TTFT ≤ 500 ms, TPOT ≤ 50 ms
 
-| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms | KV cache tokens | Run |
+| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 29 (110) | 242 (×1.05) | 22.0 | 360,528 | 012-a100-40gb-vllm-bf16 |
-| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 23 (117) | 230 (×1.06) | 17.6 | 1,045,408 | 013-a100-80gb-vllm-bf16 |
-| A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 28 (97) | 265 (×1.06) | 21.2 | 956,292 | 052-a100-80gb-sglang-bf16 |
+| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 56 (70) | 325 (×1.21) | 43.2 (×1.36) | 360,528 | 012-a100-40gb-vllm-bf16 |
+| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 27 (105) | 231 (×1.06) | 20.5 (×1.08) | 1,045,408 | 013-a100-80gb-vllm-bf16 |
+| A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 28 (97) | 250 (×1.00) | 21.2 (×1.00) | 956,292 | 052-a100-80gb-sglang-bf16 |
 
-Not feasible: L4 SGLang bf16 (misses SLO: TPOT 57.3 ms at batch 1); L4 vLLM bf16 (misses SLO: TPOT 57.6 ms at batch 1).
+Not feasible: L4 SGLang bf16 (misses SLO: TPOT 68.3 ms at batch 1); L4 vLLM bf16 (misses SLO: TPOT 58.2 ms at batch 1).
 
-Recommended: 1 x A100-40GB, vLLM 0.30.0, quant=bf16, tensor_parallel_size=1, max_num_seqs=110, gpu_memory_utilization=0.92; KV cache 360,528 tokens/replica; $2.10/hr, $0.091 per 1M tokens
+Recommended: 1 x A100-40GB, vLLM 0.30.0, quant=bf16, tensor_parallel_size=1, max_num_seqs=70, gpu_memory_utilization=0.92; KV cache 360,528 tokens/replica; $2.10/hr, $0.091 per 1M tokens
 ```
 <!-- END GENERATED: quickstart -->
 
@@ -48,8 +48,8 @@ The columns, per replica:
 
 - **Busy slots (max_num_seqs)**: requests in flight on average, and the engine's
   concurrency limit to set.
-- **TTFT ms p90 (× margin)**: the predicted p90 under this load, after the per-GPU safety
-  margin learned from load tests.
+- **TTFT ms p90 (× margin)** and **TPOT ms (× margin)**: predictions under this load, after
+  the per-GPU safety margins learned from load tests.
 - **Run**: the benchmark run the curves come from.
 
 More options:
@@ -59,6 +59,12 @@ More options:
 # predicted from it (gated models such as Llama need HF_TOKEN)
 capacity-planner recommend --model meta-llama/Llama-3.1-8B-Instruct \
     --prompt 2048 --output 256 --rps 20 --ttft-ms 300 --tpot-ms 30
+
+# Real traffic mixes lengths: give the spread, or a file of observed (prompt, output)
+# token counts (CSV with a header, or JSON lines)
+capacity-planner recommend --prompt 1024 --output 256 --prompt-cv 1.0 --output-cv 0.8 \
+    --rps 5 --ttft-ms 500 --tpot-ms 50
+capacity-planner recommend --lengths requests.csv --rps 5 --ttft-ms 500 --tpot-ms 50
 
 # Only some GPUs, engines or quantizations; JSON for scripts
 capacity-planner recommend --prompt 512 --output 512 --rps 50 --ttft-ms 5000 --tpot-ms 200 \
@@ -72,7 +78,7 @@ capacity-planner gpus     # GPU specs and prices
 
 <!-- BEGIN GENERATED: accuracy_summary -->
 - **Models it was never tuned on** (Granite-8B, Qwen-32B, including 2-GPU setups): over 9 benchmark runs and 118 measured points, the median error of the predicted time to first token is 5% and of the decode step 9%. The roofline alone, with GPU efficiencies from microbenchmarks, is off by 31% and 19%.
-- **Recommendations under real load**: 10 recommended setups were load-tested with `vllm serve` or SGLang's server after their predictions were committed. 8 met their p90 TTFT and TPOT targets; the misses (runs 045, 065) led to fixes in the planner, described in the benchmark log. The predicted p90 TTFT, with its safety margin, was at or above the measured one in 5 of 10.
+- **Recommendations under real load**: 16 recommended setups were load-tested with `vllm serve` or SGLang's server after their predictions were committed. 13 met their p90 TTFT and TPOT targets; the misses (runs 045, 065, 070) led to fixes in the planner, described in the benchmark log. The predicted p90 TTFT, with its safety margin, was at or above the measured one in 9 of 16.
 <!-- END GENERATED: accuracy_summary -->
 
 All predictions in those checks were committed before the GPU runs that tested them. The
@@ -92,8 +98,9 @@ All predictions in those checks were committed before the GPU runs that tested t
    - Any other model uses its own roofline with these corrections. They were learned on
      Qwen2.5-7B and checked on other models.
 4. **Queueing.** Requests arrive at random. Each replica is a queue with `max_num_seqs`
-   slots, prompts wait for each other's prefill, and the serving path adds a fixed
-   overhead. Load tests set the overhead and a per-GPU margin on the p90.
+   slots, prompts wait for each other's prefill, and the serving path adds a fixed overhead.
+   With mixed lengths, service times vary, which lengthens both waits and spreads TTFT.
+   Load tests set the overhead and per-GPU margins on p90 TTFT and on TPOT.
 5. **Search.** Every engine × GPU × quantization × GPUs-per-replica is sized: the largest
    batch that meets TPOT, then the fewest replicas whose p90 TTFT meets the target. The
    cheapest wins. On a tie, the planner prefers a measured configuration, then a
@@ -105,8 +112,8 @@ All predictions in those checks were committed before the GPU runs that tested t
 - **Engines:** vLLM 0.30.0 and SGLang 0.5.21, with prefix caching off.
 - **Models:** dense decoder-only transformers. Mixture-of-experts and multimodal
   configs are refused, not guessed.
-- **Traffic:** fixed prompt and output lengths with random (Poisson) arrivals. Real traffic
-  with mixed lengths or shared prompt prefixes is not modelled yet.
+- **Traffic:** random (Poisson) arrivals with fixed or mixed prompt and output lengths.
+  Shared prompt prefixes (prefix caching) and bursty or time-varying load are not modelled yet.
 - **Quality:** FP8 and AWQ are treated as acceptable when cheaper. Check model quality
   for your task before using them.
 

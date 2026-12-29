@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -46,38 +47,71 @@ def wait_healthy(proc: subprocess.Popen, timeout_s: float = 1200) -> None:
     raise TimeoutError("server did not become healthy")
 
 
-def bench(model: str, prompt: int, output: int, num_prompts: int, rps: float, out_dir: str, name: str) -> dict:
+def length_stats(res: dict) -> dict:
+    """Mean, CV, min and max of the prompt and output lengths the load tool actually sent."""
+    out = {}
+    for key, name in (("input_lens", "prompt"), ("output_lens", "output")):
+        xs = [int(x) for x in res.get(key) or []]
+        if xs:
+            m = sum(xs) / len(xs)
+            var = sum((x - m) ** 2 for x in xs) / len(xs)
+            out[name] = {"mean": m, "cv": var**0.5 / m if m else 0.0, "min": min(xs), "max": max(xs)}
+    return out
+
+
+def keep(res: dict) -> dict:
+    return {**{k: v for k, v in res.items() if k not in DROP_KEYS}, "length_stats": length_stats(res)}
+
+
+def bench(model: str, prompt: int, output: int, num_prompts: int, rps: float, out_dir: str, name: str,
+          range_ratio: float = 0.0) -> dict:
+    """vLLM's load tool: lengths uniform in [L (1 - r), L (1 + r)] (0: fixed)."""
     cmd = [
         "vllm", "bench", "serve",
         "--backend", "vllm", "--model", model, "--port", str(PORT),
         "--dataset-name", "random", "--random-input-len", str(prompt), "--random-output-len", str(output),
-        "--random-range-ratio", "0", "--num-prompts", str(num_prompts), "--request-rate", str(rps),
+        "--random-range-ratio", str(range_ratio), "--num-prompts", str(num_prompts), "--request-rate", str(rps),
         "--ignore-eos", "--seed", "0", "--disable-tqdm",
         "--percentile-metrics", "ttft,tpot,itl,e2el", "--metric-percentiles", "50,90,99",
-        "--save-result", "--result-dir", out_dir, "--result-filename", name,
+        "--save-result", "--save-detailed", "--result-dir", out_dir, "--result-filename", name,
     ]
     subprocess.run(cmd, check=True, env={**os.environ, "HF_HUB_OFFLINE": "1"})
     with open(os.path.join(out_dir, name)) as fh:
         res = json.load(fh)
-    return {k: v for k, v in res.items() if k not in DROP_KEYS}
+    return keep(res)
 
 
-def bench_sglang(model: str, prompt: int, output: int, num_prompts: int, rps: float, out_dir: str, name: str) -> dict:
+def sglang_span(length: int, range_ratio: float) -> tuple[int, float]:
+    """(full length, SGLang range ratio) giving vLLM's [floor(L (1 - r)), ceil(L (1 + r))]:
+    SGLang draws from [max(int(full * ratio), 1), full]."""
+    if range_ratio == 0:
+        return length, 1.0
+    lo, hi = math.floor(length * (1 - range_ratio)), math.ceil(length * (1 + range_ratio))
+    return hi, (max(lo, 1) + 0.5) / hi
+
+
+def bench_sglang(model: str, prompt: int, output: int, num_prompts: int, rps: float, out_dir: str, name: str,
+                 range_ratio: float = 0.0) -> dict:
     """SGLang's load tool. random-ids = random token ids, like vLLM's random dataset (SGLang's
-    'random' samples ShareGPT text). Its range ratio is the minimum fraction of the length,
-    so 1.0 gives fixed lengths. EOS is ignored by default."""
+    'random' samples ShareGPT text). Its range ratio is the minimum fraction of the length
+    (1.0: fixed), so a vLLM-style ratio is converted with sglang_span. One ratio covers both
+    prompt and output, so they are spread together only when their converted ratios agree.
+    EOS is ignored by default."""
     path = os.path.join(out_dir, name)
+    (prompt, pr), (output, orat) = sglang_span(prompt, range_ratio), sglang_span(output, range_ratio)
+    if abs(pr - orat) > 0.02:
+        raise ValueError(f"SGLang takes one range ratio; prompt needs {pr:.3f}, output {orat:.3f}")
     cmd = [
         sys.executable, "-m", "sglang.bench_serving",
         "--backend", "sglang", "--model", model, "--port", str(PORT),
         "--dataset-name", "random-ids", "--random-input-len", str(prompt), "--random-output-len", str(output),
-        "--random-range-ratio", "1.0", "--num-prompts", str(num_prompts), "--request-rate", str(rps),
-        "--seed", "0", "--disable-tqdm", "--output-file", path,
+        "--random-range-ratio", f"{(pr + orat) / 2:.4f}", "--num-prompts", str(num_prompts),
+        "--request-rate", str(rps), "--seed", "0", "--disable-tqdm", "--output-file", path,
     ]
     subprocess.run(cmd, check=True, env={**os.environ, "HF_HUB_OFFLINE": "1"})
     with open(path) as fh:
         res = json.loads(fh.read().strip().splitlines()[-1])
-    return {k: v for k, v in res.items() if k not in DROP_KEYS}
+    return keep(res)
 
 
 def main() -> None:
@@ -91,6 +125,7 @@ def main() -> None:
     ap.add_argument("--prompt", type=int, required=True)
     ap.add_argument("--output", type=int, required=True)
     ap.add_argument("--rps", type=float, required=True)
+    ap.add_argument("--range-ratio", type=float, default=0.0, help="lengths uniform in [L (1 - r), L (1 + r)]")
     ap.add_argument("--duration-s", type=float, default=120, help="target length of the measured load")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
@@ -121,12 +156,13 @@ def main() -> None:
         num_prompts = max(100, min(3000, round(args.rps * args.duration_s)))
         with tempfile.TemporaryDirectory() as tmp:
             # Warm-up at the same rate, not recorded: CUDA graphs, allocator, first requests.
-            load(model, args.prompt, args.output, min(50, num_prompts), args.rps, tmp, "warmup.json")
-            result = load(model, args.prompt, args.output, num_prompts, args.rps, tmp, "result.json")
+            load(model, args.prompt, args.output, min(50, num_prompts), args.rps, tmp, "warmup.json", args.range_ratio)
+            result = load(model, args.prompt, args.output, num_prompts, args.rps, tmp, "result.json", args.range_ratio)
         out = {
             "server": {"engine": args.engine, "cmd": serve[1:], "max_num_seqs": args.max_num_seqs},
             "load": {
-                "prompt_len": args.prompt, "output_len": args.output, "request_rate": args.rps,
+                "prompt_len": args.prompt, "output_len": args.output, "range_ratio": args.range_ratio,
+                "request_rate": args.rps,
                 "num_prompts": num_prompts, "arrivals": "poisson",
             },
             "result": result,

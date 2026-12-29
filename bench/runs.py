@@ -70,7 +70,10 @@ class Run:
             raise ValueError(f"run {self.id}: 'serve' parameters go with (and only with) a serve suite")
         if self.serve is not None:
             need = {"prompt", "output", "rps", "max_num_seqs"}
-            if set(self.serve) != need or min(self.serve.values()) <= 0:
+            ratio = self.serve.get("range_ratio", 0.0)  # lengths uniform in [L (1 - r), L (1 + r)]
+            if not 0 <= ratio < 1:
+                raise ValueError(f"run {self.id}: range_ratio must be in [0, 1)")
+            if set(self.serve) - {"range_ratio"} != need or min(self.serve[k] for k in need) <= 0:
                 raise ValueError(f"run {self.id}: serve needs positive {sorted(need)}")
 
     @property

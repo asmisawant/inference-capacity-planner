@@ -171,3 +171,24 @@ def test_sglang_serve_suite_needs_serve_parameters():
         runs.Run(id="x", gpu="H100", suite="sglang-serve")
     with pytest.raises(ValueError, match="serve"):
         runs.Run(id="x", gpu="H100", suite="sglang", serve=serve)
+
+
+def test_serve_range_ratio():
+    serve = {"prompt": 1024, "output": 256, "rps": 2.0, "max_num_seqs": 32, "range_ratio": 0.9}
+    assert runs.Run(id="x", gpu="L4", suite="serve", serve=serve).serve["range_ratio"] == 0.9
+    with pytest.raises(ValueError, match="range_ratio"):
+        runs.Run(id="x", gpu="L4", suite="serve", serve={**serve, "range_ratio": 1.0})
+
+
+def test_sglang_span_matches_vllm_range():
+    import math
+
+    from bench.serve_bench import length_stats, sglang_span
+
+    for length, r in ((1024, 0.9), (256, 0.9), (2048, 0.5), (512, 0.0)):
+        full, ratio = sglang_span(length, r)
+        lo, hi = math.floor(length * (1 - r)), math.ceil(length * (1 + r))
+        assert full == hi and max(int(full * ratio), 1) == max(lo, 1) or r == 0
+    s = length_stats({"input_lens": [100, 300], "output_lens": [10, 10]})
+    assert s["prompt"] == {"mean": 200, "cv": 0.5, "min": 100, "max": 300}
+    assert s["output"]["cv"] == 0

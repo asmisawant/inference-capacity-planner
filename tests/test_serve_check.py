@@ -18,12 +18,18 @@ def test_frozen_predictions_cover_targets_and_meet_targets():
 
 
 def test_predictions_are_the_recommenders_answer():
-    t = sc.TARGETS[0]
-    w = sc.WORKLOADS[t.workload]
-    recs = recommend(w, configs=candidate_configs(t.model), cal=serve_calibration(), model=t.model)
-    rec = next(r for r in recs if (r.gpu, r.quant, r.gpus_per_replica, r.engine) == (t.gpu, t.quant, t.tp, t.engine))
-    p = sc.serve_prediction(t)
-    assert rec.replicas == p["replicas"] and rec.max_num_seqs == p["serve"]["max_num_seqs"]
+    """serve_prediction sizes a target exactly as the recommender does (for a target that is
+    still feasible under today's calibration; frozen files keep what it was when written)."""
+    cal = serve_calibration()
+    for t in [t for t in sc.TARGETS if t.engine == "vllm"]:
+        w = sc.WORKLOADS[t.workload]
+        recs = recommend(w, configs=candidate_configs(t.model), cal=cal, model=t.model)
+        rec = next(r for r in recs if (r.gpu, r.quant, r.gpus_per_replica, r.engine) == (t.gpu, t.quant, t.tp, t.engine))
+        if rec.feasible:
+            p = sc.serve_prediction(t)
+            assert rec.replicas == p["replicas"] and rec.max_num_seqs == p["serve"]["max_num_seqs"]
+            return
+    pytest.fail("no step 5 target is feasible any more")
 
 
 def test_write_refuses_to_overwrite():
@@ -32,7 +38,7 @@ def test_write_refuses_to_overwrite():
 
 
 def test_comparison_table():
-    p = sc.serve_prediction(sc.TARGETS[0])
+    p = sc.load_predictions()[sc.TARGETS[0].key]  # frozen, so independent of today's calibration
     assert "not run yet" in sc.comparison_table([], {"k": p})
     run = {
         "id": "s1", "suite": "serve", "model": p["model"], "gpu": p["gpu"], "quant": p["quant"], "tp": 1,

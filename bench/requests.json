@@ -585,6 +585,32 @@
         "max_num_seqs": 97,
         "range_ratio": 0.9
       }
+    },
+    {
+      "id": "072-a100-40gb-serve-qwen7b-bf16-offline-mixed-holdout",
+      "gpu": "A100-40GB",
+      "suite": "serve",
+      "quant": "bf16",
+      "serve": {
+        "prompt": 512,
+        "output": 512,
+        "rps": 7.143,
+        "max_num_seqs": 256,
+        "range_ratio": 0.9
+      }
+    },
+    {
+      "id": "073-h100-serve-qwen7b-bf16-offline-mixed-holdout",
+      "gpu": "H100",
+      "suite": "serve",
+      "quant": "bf16",
+      "serve": {
+        "prompt": 512,
+        "output": 512,
+        "rps": 16.667,
+        "max_num_seqs": 256,
+        "range_ratio": 0.9
+      }
     }
   ]
 }

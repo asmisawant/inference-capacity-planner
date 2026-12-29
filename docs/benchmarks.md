@@ -104,7 +104,7 @@ GPU runs are launched by GitHub Actions (`.github/workflows/bench.yml`) on [Moda
 - **Results:** each run is committed as `results/<id>.json` together with the tables below, which the workflow regenerates.
 
 Spend so far: <!-- BEGIN GENERATED: bench_spend -->
-80 runs (65 succeeded), at most **$16.42** of GPU time (runner wall-clock × Modal GPU price × 1.1 for CPU/RAM).
+82 runs (67 succeeded), at most **$17.02** of GPU time (runner wall-clock × Modal GPU price × 1.1 for CPU/RAM).
 <!-- END GENERATED: bench_spend -->
 
 Configurations that did not run: **FP8 on A100-80GB** fails at vLLM 0.30.0 engine startup twice, in two different places: in torch.compile (run 016, `InductorError: auto_functionalized was not removed`) and, with the eager compile backend, in the CUTLASS FP8 GEMM (run 022, `cutlass_scaled_mm_sm80_epilogue`). The A100 has no FP8 tensor cores, so this is vLLM's weight-only FP8 path. Not retried.
@@ -367,21 +367,21 @@ How the model got here, one serve run at a time:
 The overhead and margins the recommender uses, fitted on all serve runs of every model (including the step 5 load tests below):
 
 <!-- BEGIN GENERATED: ttft_margins -->
-Serving overhead: **42.0 ms** (median measured − predicted p50 TTFT over 17 serve runs).
+Serving overhead: **42.0 ms** (median measured − predicted p50 TTFT over 19 serve runs).
 
 | GPU | Measured / predicted p90 TTFT per serve run | Margin applied |
 |---|---|---:|
 | L4 | 023-l4-serve-fp8-chat ×1.13, 027-l4-serve-fp8-chat ×1.28, 031-l4-serve-fp8-short ×0.89 | ×1.28 |
 | A10G | 028-a10g-serve-awq-chat ×1.04 | ×1.04 |
-| A100-40GB | 024-a100-40gb-serve-bf16-chat ×0.95, 041-a100-40gb-serve-granite8b-bf16-chat ×1.05, 068-a100-40gb-serve-qwen7b-bf16-chat-mixed ×1.05 | ×1.05 |
+| A100-40GB | 024-a100-40gb-serve-bf16-chat ×0.95, 041-a100-40gb-serve-granite8b-bf16-chat ×1.05, 068-a100-40gb-serve-qwen7b-bf16-chat-mixed ×1.05, 072-a100-40gb-serve-qwen7b-bf16-offline-mixed-holdout ×1.21 | ×1.21 |
 | A100-80GB | 029-a100-80gb-serve-bf16-longctx ×1.03, 042-a100-80gb-serve-granite8b-bf16-chat ×1.06 | ×1.06 |
-| H100 | 025-h100-serve-bf16-longctx ×0.78, 026-h100-serve-bf16-offline ×0.69, 030-h100-serve-fp8-longout ×0.83, 043-h100-serve-granite8b-fp8-longctx ×0.80, 044-h100-serve-qwen32b-fp8-chat ×1.29, 045-h100x2-serve-qwen32b-fp8-longctx ×1.26, 046-h100-serve-qwen32b-fp8-longctx ×1.25, 069-h100-serve-qwen7b-bf16-longctx-mixed ×0.97 | ×1.29 |
+| H100 | 025-h100-serve-bf16-longctx ×0.78, 026-h100-serve-bf16-offline ×0.69, 030-h100-serve-fp8-longout ×0.83, 043-h100-serve-granite8b-fp8-longctx ×0.80, 044-h100-serve-qwen32b-fp8-chat ×1.29, 045-h100x2-serve-qwen32b-fp8-longctx ×1.26, 046-h100-serve-qwen32b-fp8-longctx ×1.25, 069-h100-serve-qwen7b-bf16-longctx-mixed ×0.97, 073-h100-serve-qwen7b-bf16-offline-mixed-holdout ×0.63 | ×1.29 |
 <!-- END GENERATED: ttft_margins -->
 
 **Hold-out check:** the calibration is refitted without runs 029–031, then used to predict them.
 
 <!-- BEGIN GENERATED: serve_holdout -->
-Fitted without these runs: overhead 33.9 ms; margins L4 ×1.31, H100 ×1.01, A100-40GB ×1.08, A10G ×1.06, others ×1.31.
+Fitted without these runs: overhead 33.9 ms; margins L4 ×1.31, H100 ×1.01, A100-40GB ×1.27, A10G ×1.06, others ×1.31.
 
 | Run | TTFT ms p50: predicted / measured | TTFT ms p90: predicted / measured (error) | p90 × margin vs measured | TPOT ms: predicted / measured |
 |---|---|---|---|---|
@@ -397,7 +397,7 @@ The cheapest $/hr wins; ties go to less quantization, then lower TPOT.
 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 56 (70) | 282 (×1.05) | 43.2 (×1.36) | 360,528 | 012-a100-40gb-vllm-bf16 |
+| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 56 (70) | 325 (×1.21) | 43.2 (×1.36) | 360,528 | 012-a100-40gb-vllm-bf16 |
 | A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 27 (105) | 231 (×1.06) | 20.5 (×1.08) | 1,045,408 | 013-a100-80gb-vllm-bf16 |
 | A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 28 (97) | 250 (×1.00) | 21.2 (×1.00) | 956,292 | 052-a100-80gb-sglang-bf16 |
 
@@ -441,6 +441,8 @@ Each `serve` run starts `vllm serve` with the recommended `max_num_seqs` and dri
 | H100 | bf16 | 2048/256, 10 | 98 | 115 / 101 | 218 / 221 | 16.2 / 13.7 | 9.77 / 10 | [069-h100-serve-qwen7b-bf16-longctx-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
 | A100-40GB | bf16 | 1024/256, 5 | 109 | 142 / 145 | 241 / 262 | 22.1 / 22.7 | 4.80 / 5 | [068-a100-40gb-serve-qwen7b-bf16-chat-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
 | A100-40GB | bf16 | 512/512, 10 | 256 | 170 / 8092 | 670 / 24076 | 46.3 / 63.1 | 7.30 / 10 | [070-a100-40gb-serve-qwen7b-bf16-offline-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
+| H100 | bf16 | 512/512, 16.667 | 256 | 64 / 44 | 87 / 60 | 11.1 / 9.0 | 15.88 / 16.667 | [073-h100-serve-qwen7b-bf16-offline-mixed-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52632604508) |
+| A100-40GB | bf16 | 512/512, 7.143 | 256 | 110 / 140 | 173 / 220 | 25.0 / 28.5 | 6.44 / 7.143 | [072-a100-40gb-serve-qwen7b-bf16-offline-mixed-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52632604508) |
 <!-- END GENERATED: serve_validation -->
 
 ## Predicting models we never benchmarked
@@ -721,7 +723,7 @@ What the four runs (062–065) and two follow-ups (066–067) show:
   it.
 
 <!-- BEGIN GENERATED: sglang_calibration -->
-SGLang serving overhead **9.8 ms** (median measured − predicted p50 TTFT), from 3 serve runs within the CUDA-graph limit (measured / predicted p90: 063-h100-sglang-serve-qwen7b-bf16-longctx ×0.97, 064-h100-sglang-serve-qwen7b-fp8-offline ×0.64, 071-a100-80gb-sglang-serve-qwen7b-bf16-chat-mixed ×0.78). p90 margins: L4 ×1.28, H100 ×1.00, A100-40GB ×1.05, A10G ×1.04, A100-80GB ×1.00; GPUs without an SGLang serve run take vLLM's margin for that GPU.
+SGLang serving overhead **9.8 ms** (median measured − predicted p50 TTFT), from 3 serve runs within the CUDA-graph limit (measured / predicted p90: 063-h100-sglang-serve-qwen7b-bf16-longctx ×0.97, 064-h100-sglang-serve-qwen7b-fp8-offline ×0.64, 071-a100-80gb-sglang-serve-qwen7b-bf16-chat-mixed ×0.78). p90 margins: L4 ×1.28, H100 ×1.00, A100-40GB ×1.21, A10G ×1.04, A100-80GB ×1.00; GPUs without an SGLang serve run take vLLM's margin for that GPU.
 <!-- END GENERATED: sglang_calibration -->
 
 ## Mixed prompt and output lengths (step 8)
@@ -767,6 +769,6 @@ choice for that workload, on H100. Predictions were frozen in
 <!-- BEGIN GENERATED: serve_mixed_holdout -->
 | Workload | Replica | Lengths sent: prompt mean (CV) / output mean (CV) | Load (req/s, max_num_seqs) | TTFT ms p50: spread-aware / fixed-length / measured | TTFT ms p90: spread-aware / fixed-length / measured | TPOT ms: spread-aware / fixed-length / measured | Targets met | Run |
 |---|---|---|---|---:|---:|---:|---|---|
-| Offline batch generation ±90% | A100-40GB bf16 | planned 512 (0.52) / 512 (0.52) | 7.143, 256 | 118 / 105 / – | 181 / 166 / – | 25.0 / 23.8 / – | – | not run yet |
-| Offline batch generation ±90% | H100 bf16 | planned 512 (0.52) / 512 (0.52) | 16.667, 256 | 72 / 67 / – | 95 / 89 / – | 11.1 / 10.5 / – | – | not run yet |
+| Offline batch generation ±90% | A100-40GB bf16 | 529 (0.51) / 514 (0.51) | 7.143, 256 | 118 / 105 / 140 | 181 / 166 / 220 | 25.0 / 23.8 / 28.5 | yes | [072-a100-40gb-serve-qwen7b-bf16-offline-mixed-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52632604508) |
+| Offline batch generation ±90% | H100 bf16 | 523 (0.51) / 508 (0.54) | 16.667, 256 | 72 / 67 / 44 | 95 / 89 / 60 | 11.1 / 10.5 / 9.0 | yes | [073-h100-serve-qwen7b-bf16-offline-mixed-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52632604508) |
 <!-- END GENERATED: serve_mixed_holdout -->

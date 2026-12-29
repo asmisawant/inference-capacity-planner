@@ -94,7 +94,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add results README.md
+          git add results README.md docs src/capacity_planner/data/results-snapshot.json
           git diff --cached --quiet && exit 0
           git commit -m "bench: results from run ${{ github.run_id }}"
           for i in 1 2 3 4; do

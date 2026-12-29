@@ -30,7 +30,7 @@ from pathlib import Path
 from . import roofline as rf
 from .calibration import Fit, fits, gpu_efficiency, sglang_graph_max_bs
 from .gpus import GPUS, GPUSpec
-from .models import DEFAULT_MODEL, ModelSpec, load_model, registry
+from .models import DEFAULT_MODEL, ModelSpec, load_model, resolve_model
 from .validation import latest, load_results
 
 # Mirror bench/vllm_bench.py (tests check they agree).
@@ -190,6 +190,8 @@ def candidate_configs(model: str = DEFAULT_MODEL, results: list[dict] | None = N
     from .calibration import ENGINES, TP_DEGREES, measured_configs
 
     results = load_results() if results is None else results
+    entry = resolve_model(model)
+    model = entry.name  # registry name for a repo id of a benchmarked model
     spec = load_model(model)
     configs: list = []
     for engine in ENGINES:
@@ -198,7 +200,7 @@ def candidate_configs(model: str = DEFAULT_MODEL, results: list[dict] | None = N
         if model == DEFAULT_MODEL:
             continue
         have = {c.key for c in measured}
-        awq_ok = registry()[model].awq_repo is not None
+        awq_ok = entry.awq_repo is not None
         for f in fits(results, engine=engine):
             for tp in TRANSFER_TPS:
                 if (f.gpu, f.quant, tp) in have or (tp > 1 and GPUS[f.gpu].nvlink_gbs is None):
@@ -335,3 +337,31 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def error_stats(results: list[dict] | None = None, preds: dict | None = None) -> dict | None:
+    """Median |predicted / measured - 1| over every measured point of the frozen predictions,
+    for the transfer and for the roofline alone. None before any target was run."""
+    results = load_results() if results is None else results
+    preds = load_predictions() if preds is None else preds
+    errs: dict[str, list[float]] = {"ttft": [], "ttft_roof": [], "step": [], "step_roof": []}
+    runs = 0
+    for p in preds.values():
+        r = measured_run(results, p)
+        if r is None:
+            continue
+        runs += 1
+        v = r["result"]["vllm"]
+        meas = {
+            "ttft": {str(t["prompt_len"]): t["ttft_s_median"] for t in v["ttft"]},
+            "step": {str(d["batch"]): d["decode_step_s"] for d in v["decode"] if "decode_step_s" in d},
+        }
+        for name, pk in (("ttft", "ttft_s"), ("step", "decode_step_s")):
+            m = meas[name]
+            errs[name] += [abs(p[pk][k] / m[k] - 1) for k in p[pk] if k in m]
+            errs[name + "_roof"] += [abs(p[pk + "_roofline"][k] / m[k] - 1) for k in p[pk] if k in m]
+    if not runs:
+        return None
+    return {"runs": runs, "points": len(errs["ttft"]) + len(errs["step"])} | {
+        k: statistics.median(v) for k, v in errs.items()
+    }

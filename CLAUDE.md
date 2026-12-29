@@ -14,9 +14,11 @@
 
 ## Numbers
 
-Every number in the README must come from something we ran or derived. README tables live
-between `GENERATED` markers and are written by `python -m capacity_planner.report --update-readme`;
-`tests/test_readme.py` fails if they drift from the code or from `results/`.
+Every number in README.md and docs/benchmarks.md must come from something we ran or derived.
+README.md is the user guide; docs/benchmarks.md is the benchmark log. Their tables live between
+`GENERATED` markers and are written by `python -m capacity_planner.report --update-readme`, which
+also rewrites the packaged results snapshot (`src/capacity_planner/data/results-snapshot.json`);
+`tests/test_readme.py` fails if any of them drift from the code or from `results/`.
 
 ## GPU runs
 

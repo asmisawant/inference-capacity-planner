@@ -32,15 +32,15 @@ $ capacity-planner recommend --model Qwen/Qwen2.5-7B-Instruct \
     --prompt 1024 --output 256 --rps 5 --ttft-ms 500 --tpot-ms 50
 Qwen2.5-7B-Instruct: 1024-token prompts, 256-token outputs, 5 requests/s, TTFT ≤ 500 ms, TPOT ≤ 50 ms
 
-| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms | KV cache tokens | Run |
+| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 23 (117) | 230 (×1.06) | 17.6 | 1,045,408 | 013-a100-80gb-vllm-bf16 |
-| A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 28 (97) | 250 (×1.00) | 21.2 | 956,292 | 052-a100-80gb-sglang-bf16 |
-| A100-80GB | SGLang | fp8 | 1 | 2.50 | 0.108 | 0.542 | 18 (99) | 239 (×1.00) | 13.7 | 1,061,837 | 055-a100-80gb-sglang-fp8 |
+| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 56 (70) | 282 (×1.05) | 43.2 (×1.36) | 360,528 | 012-a100-40gb-vllm-bf16 |
+| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 27 (105) | 231 (×1.06) | 20.5 (×1.08) | 1,045,408 | 013-a100-80gb-vllm-bf16 |
+| A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 28 (97) | 250 (×1.00) | 21.2 (×1.00) | 956,292 | 052-a100-80gb-sglang-bf16 |
 
-Not feasible: A100-40GB SGLang bf16 (queueing keeps p90 TTFT above target); A100-40GB vLLM bf16 (queueing keeps p90 TTFT above target); L4 SGLang bf16 (misses SLO: TPOT 57.3 ms at batch 1); L4 vLLM bf16 (misses SLO: TPOT 57.6 ms at batch 1).
+Not feasible: L4 SGLang bf16 (misses SLO: TPOT 68.3 ms at batch 1); L4 vLLM bf16 (misses SLO: TPOT 58.2 ms at batch 1).
 
-Recommended: 1 x A100-80GB, vLLM 0.30.0, quant=bf16, tensor_parallel_size=1, max_num_seqs=117, gpu_memory_utilization=0.92; KV cache 1,045,408 tokens/replica; $2.50/hr, $0.108 per 1M tokens
+Recommended: 1 x A100-40GB, vLLM 0.30.0, quant=bf16, tensor_parallel_size=1, max_num_seqs=70, gpu_memory_utilization=0.92; KV cache 360,528 tokens/replica; $2.10/hr, $0.091 per 1M tokens
 ```
 <!-- END GENERATED: quickstart -->
 

@@ -59,6 +59,7 @@ def as_dict(r: Recommendation, w: Workload) -> dict:
         "ttft_p50_ms": round(q.ttft_p50_s * 1e3, 1),
         "ttft_p90_ms": round(q.ttft_p90_s * 1e3, 1),
         "ttft_margin": round(r.ttft_margin, 3),
+        "tpot_margin": round(r.tpot_margin, 3),  # tpot_ms already includes it
         "tpot_ms": round(q.busy.tpot_s * 1e3, 2),
         "launch": engine_args(r),
     }

@@ -1,0 +1,92 @@
+{
+  "method": "capacity_planner.serve_check: recommender output for one replica at its share of the load",
+  "serving_overhead_s": 0.04203335810566863,
+  "predictions": {
+    "Qwen2.5-7B-Instruct|Offline batch generation|A100-40GB|bf16|tp1|mixed0.9": {
+      "model": "Qwen2.5-7B-Instruct",
+      "gpu": "A100-40GB",
+      "quant": "bf16",
+      "tp": 1,
+      "workload": "Offline batch generation",
+      "slo": {
+        "ttft_p90_s": 5.0,
+        "tpot_s": 0.2
+      },
+      "total_rps": 50,
+      "replicas": 7,
+      "curves": "012-a100-40gb-vllm-bf16",
+      "serve": {
+        "prompt": 512,
+        "output": 512,
+        "rps": 7.143,
+        "max_num_seqs": 256,
+        "range_ratio": 0.9
+      },
+      "ttft_p50_s": 0.11818631982588586,
+      "ttft_p90_s": 0.18131893281878517,
+      "ttft_margin": 1.0524203810604928,
+      "tpot_s": 0.025020014647798076,
+      "busy_batch": 92,
+      "tpot_margin": 1.3614613496747598,
+      "with_tpot_margin": {
+        "ttft_p90_s": 0.219582788182545,
+        "tpot_s": 0.05723888550963561,
+        "utilization": 0.8195294773255093
+      },
+      "lengths": {
+        "prompt_mean": 512.0,
+        "prompt_cv": 0.5195794334153093,
+        "output_mean": 512.0,
+        "output_cv": 0.5195794334153093
+      },
+      "fixed_length_baseline": {
+        "ttft_p50_s": 0.10521745334185094,
+        "ttft_p90_s": 0.16569250120904125,
+        "tpot_s": 0.023846672709528418
+      }
+    },
+    "Qwen2.5-7B-Instruct|Offline batch generation|H100|bf16|tp1|mixed0.9": {
+      "model": "Qwen2.5-7B-Instruct",
+      "gpu": "H100",
+      "quant": "bf16",
+      "tp": 1,
+      "workload": "Offline batch generation",
+      "slo": {
+        "ttft_p90_s": 5.0,
+        "tpot_s": 0.2
+      },
+      "total_rps": 50,
+      "replicas": 3,
+      "curves": "014-h100-vllm-bf16",
+      "serve": {
+        "prompt": 512,
+        "output": 512,
+        "rps": 16.667,
+        "max_num_seqs": 256,
+        "range_ratio": 0.9
+      },
+      "ttft_p50_s": 0.07223176957771146,
+      "ttft_p90_s": 0.0951165292125117,
+      "ttft_margin": 1.2858528928530895,
+      "tpot_s": 0.011142061116583824,
+      "busy_batch": 96,
+      "tpot_margin": 1.1931937194652025,
+      "with_tpot_margin": {
+        "ttft_p90_s": 0.09910703641633516,
+        "tpot_s": 0.015759070750979005,
+        "utilization": 0.5268620571062002
+      },
+      "lengths": {
+        "prompt_mean": 512.0,
+        "prompt_cv": 0.5195794334153093,
+        "output_mean": 512.0,
+        "output_cv": 0.5195794334153093
+      },
+      "fixed_length_baseline": {
+        "ttft_p50_s": 0.06746436765804768,
+        "ttft_p90_s": 0.08851184618073457,
+        "tpot_s": 0.010472262549245945
+      }
+    }
+  }
+}

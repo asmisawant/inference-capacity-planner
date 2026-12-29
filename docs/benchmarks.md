@@ -367,27 +367,27 @@ How the model got here, one serve run at a time:
 The overhead and margins the recommender uses, fitted on all serve runs of every model (including the step 5 load tests below):
 
 <!-- BEGIN GENERATED: ttft_margins -->
-Serving overhead: **42.3 ms** (median measured − predicted p50 TTFT over 18 serve runs).
+Serving overhead: **42.0 ms** (median measured − predicted p50 TTFT over 17 serve runs).
 
 | GPU | Measured / predicted p90 TTFT per serve run | Margin applied |
 |---|---|---:|
 | L4 | 023-l4-serve-fp8-chat ×1.13, 027-l4-serve-fp8-chat ×1.28, 031-l4-serve-fp8-short ×0.89 | ×1.28 |
 | A10G | 028-a10g-serve-awq-chat ×1.04 | ×1.04 |
-| A100-40GB | 024-a100-40gb-serve-bf16-chat ×0.95, 041-a100-40gb-serve-granite8b-bf16-chat ×1.05, 068-a100-40gb-serve-qwen7b-bf16-chat-mixed ×1.05, 070-a100-40gb-serve-qwen7b-bf16-offline-mixed ×35.47 | ×35.47 |
+| A100-40GB | 024-a100-40gb-serve-bf16-chat ×0.95, 041-a100-40gb-serve-granite8b-bf16-chat ×1.05, 068-a100-40gb-serve-qwen7b-bf16-chat-mixed ×1.05 | ×1.05 |
 | A100-80GB | 029-a100-80gb-serve-bf16-longctx ×1.03, 042-a100-80gb-serve-granite8b-bf16-chat ×1.06 | ×1.06 |
-| H100 | 025-h100-serve-bf16-longctx ×0.78, 026-h100-serve-bf16-offline ×0.69, 030-h100-serve-fp8-longout ×0.83, 043-h100-serve-granite8b-fp8-longctx ×0.80, 044-h100-serve-qwen32b-fp8-chat ×1.28, 045-h100x2-serve-qwen32b-fp8-longctx ×1.26, 046-h100-serve-qwen32b-fp8-longctx ×1.24, 069-h100-serve-qwen7b-bf16-longctx-mixed ×0.97 | ×1.28 |
+| H100 | 025-h100-serve-bf16-longctx ×0.78, 026-h100-serve-bf16-offline ×0.69, 030-h100-serve-fp8-longout ×0.83, 043-h100-serve-granite8b-fp8-longctx ×0.80, 044-h100-serve-qwen32b-fp8-chat ×1.29, 045-h100x2-serve-qwen32b-fp8-longctx ×1.26, 046-h100-serve-qwen32b-fp8-longctx ×1.25, 069-h100-serve-qwen7b-bf16-longctx-mixed ×0.97 | ×1.29 |
 <!-- END GENERATED: ttft_margins -->
 
 **Hold-out check:** the calibration is refitted without runs 029–031, then used to predict them.
 
 <!-- BEGIN GENERATED: serve_holdout -->
-Fitted without these runs: overhead 36.6 ms; margins L4 ×1.30, H100 ×1.00, A100-40GB ×35.77, A10G ×1.05, others ×35.77.
+Fitted without these runs: overhead 33.9 ms; margins L4 ×1.31, H100 ×1.01, A100-40GB ×1.08, A10G ×1.06, others ×1.31.
 
 | Run | TTFT ms p50: predicted / measured | TTFT ms p90: predicted / measured (error) | p90 × margin vs measured | TPOT ms: predicted / measured |
 |---|---|---|---|---|
-| 030-h100-serve-fp8-longout | 65 / 54 | 92 / 81 (+14%) | 92 vs 81: covers | 9.6 / 9.5 |
-| 029-a100-80gb-serve-bf16-longctx | 182 / 179 | 281 / 297 (-5%) | 10062 vs 297: covers | 14.9 / 14.5 |
-| 031-l4-serve-fp8-short | 202 / 208 | 394 / 355 (+11%) | 513 vs 355: covers | 57.6 / 51.8 |
+| 030-h100-serve-fp8-longout | 62 / 54 | 89 / 81 (+10%) | 90 vs 81: covers | 9.6 / 9.5 |
+| 029-a100-80gb-serve-bf16-longctx | 179 / 179 | 279 / 297 (-6%) | 365 vs 297: covers | 14.9 / 14.5 |
+| 031-l4-serve-fp8-short | 199 / 208 | 392 / 355 (+10%) | 513 vs 355: covers | 57.6 / 51.8 |
 <!-- END GENERATED: serve_holdout -->
 
 The cheapest $/hr wins; ties go to less quantization, then lower TPOT.
@@ -395,31 +395,31 @@ The cheapest $/hr wins; ties go to less quantization, then lower TPOT.
 <!-- BEGIN GENERATED: recommend_examples -->
 **Chat assistant:** 1024-token prompts, 256-token outputs, 5 requests/s, TTFT ≤ 500 ms, TPOT ≤ 50 ms.
 
-| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms | KV cache tokens | Run |
+| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 23 (117) | 230 (×1.06) | 17.6 | 1,045,408 | 013-a100-80gb-vllm-bf16 |
-| A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 28 (97) | 250 (×1.00) | 21.2 | 956,292 | 052-a100-80gb-sglang-bf16 |
-| A100-80GB | SGLang | fp8 | 1 | 2.50 | 0.108 | 0.542 | 18 (99) | 239 (×1.00) | 13.7 | 1,061,837 | 055-a100-80gb-sglang-fp8 |
+| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 56 (70) | 282 (×1.05) | 43.2 (×1.36) | 360,528 | 012-a100-40gb-vllm-bf16 |
+| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 27 (105) | 231 (×1.06) | 20.5 (×1.08) | 1,045,408 | 013-a100-80gb-vllm-bf16 |
+| A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 28 (97) | 250 (×1.00) | 21.2 (×1.00) | 956,292 | 052-a100-80gb-sglang-bf16 |
 
-Not feasible: A100-40GB SGLang bf16 (queueing keeps p90 TTFT above target); A100-40GB vLLM bf16 (queueing keeps p90 TTFT above target); L4 SGLang bf16 (misses SLO: TPOT 57.3 ms at batch 1); L4 vLLM bf16 (misses SLO: TPOT 57.6 ms at batch 1).
+Not feasible: L4 SGLang bf16 (misses SLO: TPOT 68.3 ms at batch 1); L4 vLLM bf16 (misses SLO: TPOT 58.2 ms at batch 1).
 
 **Long-context interactive:** 2048-token prompts, 256-token outputs, 20 requests/s, TTFT ≤ 300 ms, TPOT ≤ 30 ms.
 
-| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms | KV cache tokens | Run |
+| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| H100 | vLLM | bf16 | 2 | 7.90 | 0.048 | 0.429 | 42 (98) | 269 (×1.28) | 16.1 | 1,035,104 | 014-h100-vllm-bf16 |
-| H100 | SGLang | bf16 | 2 | 7.90 | 0.048 | 0.429 | 44 (96) | 190 (×1.00) | 16.9 | 951,951 | 053-h100-sglang-bf16 |
-| H100 | SGLang | fp8 | 2 | 7.90 | 0.048 | 0.429 | 22 (130) | 100 (×1.00) | 8.4 | 1,062,434 | 056-h100-sglang-fp8 |
+| H100 | SGLang | fp8 | 2 | 7.90 | 0.048 | 0.429 | 32 (106) | 102 (×1.00) | 12.2 (×1.19) | 1,062,434 | 056-h100-sglang-fp8 |
+| H100 | vLLM | fp8 | 2 | 7.90 | 0.048 | 0.429 | 35 (106) | 172 (×1.29) | 13.4 (×1.19) | 1,149,168 | 017-h100-vllm-fp8 |
+| H100 | vLLM | bf16 | 3 | 11.85 | 0.071 | 0.643 | 26 (78) | 201 (×1.29) | 14.7 (×1.19) | 1,035,104 | 014-h100-vllm-bf16 |
 
-Not feasible: A100-40GB SGLang bf16 (queueing keeps p90 TTFT above target); A100-40GB vLLM bf16 (queueing keeps p90 TTFT above target); A10G SGLang bf16 (misses SLO: TTFT 522 ms at batch 1, TPOT 33.8 ms at batch 1); A10G vLLM bf16 (misses SLO: TTFT 446 ms at batch 1, TPOT 34.2 ms at batch 1); L4 SGLang bf16 (misses SLO: TTFT 592 ms at batch 1, TPOT 58.5 ms at batch 1); L4 vLLM bf16 (misses SLO: TTFT 563 ms at batch 1, TPOT 58.8 ms at batch 1); L4 SGLang fp8 (misses SLO: TTFT 404 ms at batch 1, TPOT 33.6 ms at batch 1); L4 vLLM fp8 (misses SLO: TTFT 438 ms at batch 1, TPOT 36.4 ms at batch 1); A10G SGLang awq-int4 (misses SLO: TTFT 496 ms at batch 1); A10G vLLM awq-int4 (misses SLO: TTFT 465 ms at batch 1); L4 SGLang awq-int4 (misses SLO: TTFT 742 ms at batch 1); L4 vLLM awq-int4 (misses SLO: TTFT 595 ms at batch 1).
+Not feasible: A10G SGLang bf16 (misses SLO: TTFT 522 ms at batch 1, TPOT 40.3 ms at batch 1); A10G vLLM bf16 (misses SLO: TTFT 446 ms at batch 1, TPOT 34.2 ms at batch 1); L4 SGLang bf16 (misses SLO: TTFT 592 ms at batch 1, TPOT 69.7 ms at batch 1); L4 vLLM bf16 (misses SLO: TTFT 563 ms at batch 1, TPOT 59.4 ms at batch 1); L4 SGLang fp8 (misses SLO: TTFT 404 ms at batch 1, TPOT 40.0 ms at batch 1); L4 vLLM fp8 (misses SLO: TTFT 438 ms at batch 1, TPOT 36.8 ms at batch 1); A10G SGLang awq-int4 (misses SLO: TTFT 496 ms at batch 1); A10G vLLM awq-int4 (misses SLO: TTFT 465 ms at batch 1); L4 SGLang awq-int4 (misses SLO: TTFT 742 ms at batch 1); L4 vLLM awq-int4 (misses SLO: TTFT 595 ms at batch 1).
 
 **Offline batch generation:** 512-token prompts, 512-token outputs, 50 requests/s, TTFT ≤ 5000 ms, TPOT ≤ 200 ms.
 
-| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms | KV cache tokens | Run |
+| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| H100 | vLLM | bf16 | 2 | 7.90 | 0.043 | 0.086 | 222 (256) | 174 (×1.28) | 17.3 | 1,035,104 | 014-h100-vllm-bf16 |
-| H100 | vLLM | fp8 | 2 | 7.90 | 0.043 | 0.086 | 124 (256) | 111 (×1.28) | 9.6 | 1,149,168 | 017-h100-vllm-fp8 |
-| H100 | SGLang | fp8 | 2 | 7.90 | 0.043 | 0.086 | 146 (256) | 71 (×1.00) | 11.3 | 1,062,434 | 056-h100-sglang-fp8 |
+| H100 | vLLM | fp8 | 2 | 7.90 | 0.043 | 0.086 | 211 (256) | 127 (×1.29) | 16.4 (×1.19) | 1,149,168 | 017-h100-vllm-fp8 |
+| H100 | vLLM | bf16 | 3 | 11.85 | 0.064 | 0.129 | 124 (256) | 118 (×1.29) | 14.4 (×1.19) | 1,035,104 | 014-h100-vllm-bf16 |
+| H100 | SGLang | bf16 | 3 | 11.85 | 0.064 | 0.129 | 158 (256) | 84 (×1.00) | 18.4 (×1.19) | 951,951 | 053-h100-sglang-bf16 |
 <!-- END GENERATED: recommend_examples -->
 
 ### Validation under real load
@@ -429,18 +429,18 @@ Each `serve` run starts `vllm serve` with the recommended `max_num_seqs` and dri
 <!-- BEGIN GENERATED: serve_validation -->
 | GPU | Quant | Load (prompt/output tokens, req/s) | max_num_seqs | TTFT ms p50: predicted / measured | TTFT ms p90: predicted / measured | TPOT ms p50: predicted / measured | Throughput req/s (achieved / offered) | Run |
 |---|---|---|---:|---|---|---|---|---|
-| L4 | fp8 | 1024/256, 1 | 15 | 307 / 342 | 3541 / 4003 | 47.6 / 48.1 | 0.93 / 1 | [023-l4-serve-fp8-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39226920677) |
-| H100 | bf16 | 2048/256, 10 | 98 | 102 / 85 | 202 / 163 | 16.1 / 13.3 | 9.84 / 10 | [025-h100-serve-bf16-longctx](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
-| A100-40GB | bf16 | 1024/256, 5 | 110 | 124 / 126 | 223 / 218 | 22.0 / 21.6 | 4.86 / 5 | [024-a100-40gb-serve-bf16-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
-| H100 | bf16 | 512/512, 25 | 256 | 73 / 69 | 128 / 93 | 17.3 / 14.7 | 24.08 / 25 | [026-h100-serve-bf16-offline](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
-| A10G | awq-int4 | 1024/256, 1.667 | 35 | 281 / 273 | 558 / 590 | 20.1 / 19.8 | 1.62 / 1.667 | [028-a10g-serve-awq-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
-| L4 | fp8 | 1024/256, 0.714 | 15 | 280 / 290 | 367 / 480 | 42.6 / 42.3 | 0.67 / 0.714 | [027-l4-serve-fp8-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
-| H100 | fp8 | 1024/512, 15 | 256 | 64 / 54 | 90 / 81 | 9.6 / 9.5 | 14.63 / 15 | [030-h100-serve-fp8-longout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39321416205) |
-| A100-80GB | bf16 | 2048/256, 2 | 48 | 180 / 179 | 280 / 297 | 14.9 / 14.5 | 1.95 / 2 | [029-a100-80gb-serve-bf16-longctx](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39321416205) |
-| L4 | fp8 | 512/128, 3 | 43 | 200 / 208 | 393 / 355 | 57.6 / 51.8 | 2.88 / 3 | [031-l4-serve-fp8-short](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39321416205) |
-| H100 | bf16 | 2048/256, 10 | 98 | 117 / 101 | 220 / 221 | 16.2 / 13.7 | 9.77 / 10 | [069-h100-serve-qwen7b-bf16-longctx-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
-| A100-40GB | bf16 | 1024/256, 5 | 109 | 143 / 145 | 243 / 262 | 22.1 / 22.7 | 4.80 / 5 | [068-a100-40gb-serve-qwen7b-bf16-chat-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
-| A100-40GB | bf16 | 512/512, 10 | 256 | 172 / 8092 | 672 / 24076 | 46.3 / 63.1 | 7.30 / 10 | [070-a100-40gb-serve-qwen7b-bf16-offline-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
+| L4 | fp8 | 1024/256, 1 | 15 | 306 / 342 | 3540 / 4003 | 47.6 / 48.1 | 0.93 / 1 | [023-l4-serve-fp8-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39226920677) |
+| H100 | bf16 | 2048/256, 10 | 98 | 100 / 85 | 201 / 163 | 16.1 / 13.3 | 9.84 / 10 | [025-h100-serve-bf16-longctx](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
+| A100-40GB | bf16 | 1024/256, 5 | 110 | 123 / 126 | 222 / 218 | 22.0 / 21.6 | 4.86 / 5 | [024-a100-40gb-serve-bf16-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
+| H100 | bf16 | 512/512, 25 | 256 | 71 / 69 | 126 / 93 | 17.3 / 14.7 | 24.08 / 25 | [026-h100-serve-bf16-offline](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
+| A10G | awq-int4 | 1024/256, 1.667 | 35 | 280 / 273 | 557 / 590 | 20.1 / 19.8 | 1.62 / 1.667 | [028-a10g-serve-awq-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
+| L4 | fp8 | 1024/256, 0.714 | 15 | 279 / 290 | 366 / 480 | 42.6 / 42.3 | 0.67 / 0.714 | [027-l4-serve-fp8-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
+| H100 | fp8 | 1024/512, 15 | 256 | 62 / 54 | 89 / 81 | 9.6 / 9.5 | 14.63 / 15 | [030-h100-serve-fp8-longout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39321416205) |
+| A100-80GB | bf16 | 2048/256, 2 | 48 | 179 / 179 | 278 / 297 | 14.9 / 14.5 | 1.95 / 2 | [029-a100-80gb-serve-bf16-longctx](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39321416205) |
+| L4 | fp8 | 512/128, 3 | 43 | 199 / 208 | 391 / 355 | 57.6 / 51.8 | 2.88 / 3 | [031-l4-serve-fp8-short](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39321416205) |
+| H100 | bf16 | 2048/256, 10 | 98 | 115 / 101 | 218 / 221 | 16.2 / 13.7 | 9.77 / 10 | [069-h100-serve-qwen7b-bf16-longctx-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
+| A100-40GB | bf16 | 1024/256, 5 | 109 | 142 / 145 | 241 / 262 | 22.1 / 22.7 | 4.80 / 5 | [068-a100-40gb-serve-qwen7b-bf16-chat-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
+| A100-40GB | bf16 | 512/512, 10 | 256 | 170 / 8092 | 670 / 24076 | 46.3 / 63.1 | 7.30 / 10 | [070-a100-40gb-serve-qwen7b-bf16-offline-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
 <!-- END GENERATED: serve_validation -->
 
 ## Predicting models we never benchmarked
@@ -507,25 +507,25 @@ Once a model has been run, the recommender uses the measured curves. Every other
 <!-- BEGIN GENERATED: recommend_other_models -->
 **Granite-3.1-8B-Instruct, chat assistant:** 1024-token prompts, 256-token outputs, 5 requests/s, TTFT ≤ 500 ms, TPOT ≤ 50 ms.
 
-| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms | KV cache tokens | Run |
+| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 36 (82) | 316 (×1.06) | 27.7 | 359,109 | predicted ² from 013-a100-80gb-vllm-bf16 |
-| A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 47 (72) | 372 (×1.00) | 36.1 | 327,924 | predicted ² from 052-a100-80gb-sglang-bf16 |
-| A100-80GB | SGLang | fp8 | 1 | 2.50 | 0.108 | 0.542 | 33 (75) | 372 (×1.00) | 25.1 | 373,678 | predicted ² from 055-a100-80gb-sglang-fp8 |
+| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 45 (74) | 324 (×1.06) | 34.6 (×1.08) | 359,109 | predicted ² from 013-a100-80gb-vllm-bf16 |
+| A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 47 (72) | 372 (×1.00) | 36.1 (×1.00) | 327,924 | predicted ² from 052-a100-80gb-sglang-bf16 |
+| A100-80GB | SGLang | fp8 | 1 | 2.50 | 0.108 | 0.542 | 33 (75) | 372 (×1.00) | 25.1 (×1.00) | 373,678 | predicted ² from 055-a100-80gb-sglang-fp8 |
 
-Not feasible: A100-40GB SGLang bf16 (queueing keeps p90 TTFT above target); A100-40GB vLLM bf16 (queueing keeps p90 TTFT above target); L4 vLLM bf16 (misses SLO: TPOT 66.7 ms at batch 1); 2× A100-40GB SGLang bf16 (queueing keeps p90 TTFT above target); 2× A100-40GB vLLM bf16 (queueing keeps p90 TTFT above target).
+Not feasible: L4 vLLM bf16 (misses SLO: TPOT 67.4 ms at batch 1).
 
 ² never run for this model: curves transferred from the named Qwen2.5-7B run (see "Predicting models we never benchmarked" in docs/benchmarks.md).
 
 **Qwen2.5-32B-Instruct, chat assistant:** 1024-token prompts, 256-token outputs, 5 requests/s, TTFT ≤ 500 ms, TPOT ≤ 50 ms.
 
-| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms | KV cache tokens | Run |
+| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| H100 | vLLM | fp8 | 1 | 3.95 | 0.171 | 0.857 | 42 (86) | 345 (×1.28) | 32.1 | 147,328 | 037-h100-vllm-qwen32b-fp8 |
-| H100 | SGLang | fp8 | 1 | 3.95 | 0.171 | 0.857 | 45 (81) | 257 (×1.00) | 34.5 | 134,689 | predicted ² from 056-h100-sglang-fp8 |
-| 2× H100 | vLLM | bf16 | 1 | 7.90 | 0.343 | 1.714 | 30 (114) | 271 (×1.28) | 22.9 | 319,280 | 039-h100x2-vllm-qwen32b-bf16 |
+| 2× H100 | vLLM | bf16 | 1 | 7.90 | 0.343 | 1.714 | 41 (89) | 275 (×1.29) | 31.4 (×1.19) | 319,280 | 039-h100x2-vllm-qwen32b-bf16 |
+| H100 | vLLM | fp8 | 2 | 7.90 | 0.343 | 1.714 | 17 (67) | 231 (×1.29) | 25.5 (×1.19) | 147,328 | 037-h100-vllm-qwen32b-fp8 |
+| 2× H100 | SGLang | bf16 | 1 | 7.90 | 0.343 | 1.714 | 39 (92) | 184 (×1.00) | 29.9 (×1.19) | 282,715 | predicted ² from 053-h100-sglang-bf16 |
 
-Not feasible: 2× A100-40GB SGLang bf16 (queueing keeps p90 TTFT above target); 2× A100-40GB vLLM bf16 (queueing keeps p90 TTFT above target); A10G vLLM awq-int4 (misses SLO: TTFT 1089 ms at batch 1); L4 vLLM awq-int4 (misses SLO: TTFT 1442 ms at batch 1, TPOT 64.4 ms at batch 1).
+Not feasible: A10G vLLM awq-int4 (misses SLO: TTFT 1089 ms at batch 1); L4 vLLM awq-int4 (misses SLO: TTFT 1442 ms at batch 1, TPOT 65.1 ms at batch 1).
 
 ² never run for this model: curves transferred from the named Qwen2.5-7B run (see "Predicting models we never benchmarked" in docs/benchmarks.md).
 <!-- END GENERATED: recommend_other_models -->
@@ -721,7 +721,7 @@ What the four runs (062–065) and two follow-ups (066–067) show:
   it.
 
 <!-- BEGIN GENERATED: sglang_calibration -->
-SGLang serving overhead **9.8 ms** (median measured − predicted p50 TTFT), from 3 serve runs within the CUDA-graph limit (measured / predicted p90: 063-h100-sglang-serve-qwen7b-bf16-longctx ×0.97, 064-h100-sglang-serve-qwen7b-fp8-offline ×0.64, 071-a100-80gb-sglang-serve-qwen7b-bf16-chat-mixed ×0.78). p90 margins: L4 ×1.28, H100 ×1.00, A100-40GB ×35.47, A10G ×1.04, A100-80GB ×1.00; GPUs without an SGLang serve run take vLLM's margin for that GPU.
+SGLang serving overhead **9.8 ms** (median measured − predicted p50 TTFT), from 3 serve runs within the CUDA-graph limit (measured / predicted p90: 063-h100-sglang-serve-qwen7b-bf16-longctx ×0.97, 064-h100-sglang-serve-qwen7b-fp8-offline ×0.64, 071-a100-80gb-sglang-serve-qwen7b-bf16-chat-mixed ×0.78). p90 margins: L4 ×1.28, H100 ×1.00, A100-40GB ×1.05, A10G ×1.04, A100-80GB ×1.00; GPUs without an SGLang serve run take vLLM's margin for that GPU.
 <!-- END GENERATED: sglang_calibration -->
 
 ## Mixed prompt and output lengths (step 8)
@@ -753,8 +753,20 @@ predicts for the same replica and load, from the means alone.
 <!-- BEGIN GENERATED: serve_mixed_check -->
 | Workload | Replica | Lengths sent: prompt mean (CV) / output mean (CV) | Load (req/s, max_num_seqs) | TTFT ms p50: spread-aware / fixed-length / measured | TTFT ms p90: spread-aware / fixed-length / measured | TPOT ms: spread-aware / fixed-length / measured | Targets met | Run |
 |---|---|---|---|---:|---:|---:|---|---|
-| Chat assistant ±90% | A100-40GB bf16 | – / – | 5, 109 | 151 / 132 / 145 | 250 / 230 / 262 | 22.1 / 22.0 / 22.7 | yes | [068-a100-40gb-serve-qwen7b-bf16-chat-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
-| Long-context interactive ±75% | H100 bf16 | – / – | 10, 98 | 124 / 109 / 101 | 227 / 210 / 221 | 16.2 / 16.1 / 13.7 | yes | [069-h100-serve-qwen7b-bf16-longctx-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
-| Offline batch generation ±90% | A100-40GB bf16 | – / – | 10, 256 | 179 / 133 / 8092 | 679 / 261 / 24076 | 46.3 / 38.9 / 63.1 | **no** | [070-a100-40gb-serve-qwen7b-bf16-offline-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
-| Chat assistant ±90% | A100-80GB bf16 (SGLang) | – / – | 5, 97 | 136 / 111 / 119 | 273 / 251 / 212 | 21.2 / 21.2 / 18.1 | yes | [071-a100-80gb-sglang-serve-qwen7b-bf16-chat-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
+| Chat assistant ±90% | A100-40GB bf16 | 1060 (–) / 258 (–) | 5, 109 | 151 / 132 / 145 | 250 / 230 / 262 | 22.1 / 22.0 / 22.7 | yes | [068-a100-40gb-serve-qwen7b-bf16-chat-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
+| Long-context interactive ±75% | H100 bf16 | 2085 (–) / 260 (–) | 10, 98 | 124 / 109 / 101 | 227 / 210 / 221 | 16.2 / 16.1 / 13.7 | yes | [069-h100-serve-qwen7b-bf16-longctx-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
+| Offline batch generation ±90% | A100-40GB bf16 | 523 (–) / 522 (–) | 10, 256 | 179 / 133 / 8092 | 679 / 261 / 24076 | 46.3 / 38.9 / 63.1 | **no** | [070-a100-40gb-serve-qwen7b-bf16-offline-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
+| Chat assistant ±90% | A100-80GB bf16 (SGLang) | 1004 (–) / 255 (–) | 5, 97 | 136 / 111 / 119 | 273 / 251 / 212 | 21.2 / 21.2 / 18.1 | yes | [071-a100-80gb-sglang-serve-qwen7b-bf16-chat-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
 <!-- END GENERATED: serve_mixed_check -->
+
+**Checking the TPOT margin.** Two runs the margin wasn't fitted on: the offline workload on
+the A100-40GB at the replica count the planner now gives it, and the planner's cheapest
+choice for that workload, on H100. Predictions were frozen in
+`predictions/serve-mixed-holdout.json` before the runs.
+
+<!-- BEGIN GENERATED: serve_mixed_holdout -->
+| Workload | Replica | Lengths sent: prompt mean (CV) / output mean (CV) | Load (req/s, max_num_seqs) | TTFT ms p50: spread-aware / fixed-length / measured | TTFT ms p90: spread-aware / fixed-length / measured | TPOT ms: spread-aware / fixed-length / measured | Targets met | Run |
+|---|---|---|---|---:|---:|---:|---|---|
+| Offline batch generation ±90% | A100-40GB bf16 | planned 512 (0.52) / 512 (0.52) | 7.143, 256 | 118 / 105 / – | 181 / 166 / – | 25.0 / 23.8 / – | – | not run yet |
+| Offline batch generation ±90% | H100 bf16 | planned 512 (0.52) / 512 (0.52) | 16.667, 256 | 72 / 67 / – | 95 / 89 / – | 11.1 / 10.5 / – | – | not run yet |
+<!-- END GENERATED: serve_mixed_holdout -->

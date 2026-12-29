@@ -28,7 +28,7 @@ from __future__ import annotations
 import argparse
 import math
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .calibration import MeasuredConfig, measured_configs
 from .roofline import DEFAULT_GPU_MEMORY_UTILIZATION
@@ -292,6 +292,7 @@ class Recommendation:
     load_tested: bool = True  # False: the engine has no serve runs; overhead/margins borrowed from vLLM
     extrapolated: bool = False  # some requests are longer than the benchmarked context (4096 tokens)
     ttft_margin: float = 1.0  # p90 TTFT safety factor from serve runs (see serve_calibration)
+    tpot_margin: float = 1.0  # TPOT safety factor from serve runs; the queue and TPOT target use TPOT x it
 
     @property
     def operating(self) -> OperatingPoint | None:
@@ -330,7 +331,9 @@ def _weighted_quantile(values: list[float], weights: list[float], q: float) -> f
     return max(values)
 
 
-def operating_point(c: MeasuredConfig, w: Workload, batch: int, pf: list[float] | None = None) -> OperatingPoint:
+def operating_point(
+    c: MeasuredConfig, w: Workload, batch: int, pf: list[float] | None = None, tpot_margin: float = 1.0
+) -> OperatingPoint:
     """One replica with `batch` requests in flight. Mixed lengths enter through their means
     (throughput), the output-weighted mean context (decode step) and, for the idle TTFT
     check, the p90 over prompt lengths."""
@@ -338,14 +341,14 @@ def operating_point(c: MeasuredConfig, w: Workload, batch: int, pf: list[float] 
     step = c.decode_step_s(batch, w.decode_context_len)
     if w.fixed:
         prefill = pf[0]
-        tpot = step + batch * prefill / w.output_len
+        tpot = (step + batch * prefill / w.output_len) * tpot_margin
         return OperatingPoint(
             batch=batch, decode_step_s=step, tpot_s=tpot, ttft_s=prefill + step,
             capacity_rps=batch / (w.output_len * tpot), ttft_p90_idle_s=prefill + step,
         )
     qs = [q for _, _, q in w.samples]
     prefill = sum(x * q for x, q in zip(pf, qs))
-    tpot = step + batch * prefill / w.mean_output
+    tpot = (step + batch * prefill / w.mean_output) * tpot_margin
     return OperatingPoint(
         batch=batch, decode_step_s=step, tpot_s=tpot, ttft_s=prefill + step,
         capacity_rps=batch / (w.mean_output * tpot),
@@ -353,12 +356,15 @@ def operating_point(c: MeasuredConfig, w: Workload, batch: int, pf: list[float] 
     )
 
 
-def evaluate(c: MeasuredConfig, w: Workload, ttft_margin: float = 1.0, overhead_s: float = 0.0) -> Recommendation:
+def evaluate(
+    c: MeasuredConfig, w: Workload, ttft_margin: float = 1.0, overhead_s: float = 0.0, tpot_margin: float = 1.0
+) -> Recommendation:
     """Cheapest replica count for one config. The p90 TTFT (including `overhead_s`) must
     meet the target after multiplying by `ttft_margin` (both from serve runs, see
     serve_calibration)."""
     base = dict(
         ttft_margin=ttft_margin,
+        tpot_margin=tpot_margin,
         gpu=c.gpu.name,
         quant=c.quant.name,
         kv_cache_tokens=c.kv_cache_tokens,
@@ -384,7 +390,7 @@ def evaluate(c: MeasuredConfig, w: Workload, ttft_margin: float = 1.0, overhead_
         return Recommendation(feasible=False, reason="one sequence does not fit in the KV cache", **base)
 
     pf = prefill_times(c, w)
-    points = [operating_point(c, w, b, pf) for b in range(1, b_max + 1)]
+    points = [operating_point(c, w, b, pf, tpot_margin) for b in range(1, b_max + 1)]
     ok = [p for p in points if p.tpot_s <= w.tpot_slo_s and p.ttft_p90_idle_s <= w.ttft_slo_s]
     if not ok:
         p1 = points[0]
@@ -398,14 +404,15 @@ def evaluate(c: MeasuredConfig, w: Workload, ttft_margin: float = 1.0, overhead_
     slots = max(ok, key=lambda p: p.capacity_rps).batch
     start = max(1, math.ceil(w.rps / ok[-1].capacity_rps))
     for replicas in range(start, start * 20 + 20):
-        q = queue_prediction(c, w, slots, w.rps / replicas, overhead_s, pf)
+        q = queue_prediction(c, w, slots, w.rps / replicas, overhead_s, pf, tpot_margin)
         if q is not None and q.ttft_p90_s * ttft_margin <= w.ttft_slo_s:
             return Recommendation(feasible=True, replicas=replicas, max_num_seqs=slots, queue=q, **base)
     return Recommendation(feasible=False, reason="queueing keeps p90 TTFT above target", **base)
 
 
 def queue_prediction(
-    c: MeasuredConfig, w: Workload, slots: int, rps: float, overhead_s: float = 0.0, pf: list[float] | None = None
+    c: MeasuredConfig, w: Workload, slots: int, rps: float, overhead_s: float = 0.0, pf: list[float] | None = None,
+    tpot_margin: float = 1.0,
 ) -> QueuePrediction | None:
     """One replica with `slots` = max_num_seqs at `rps`; None if it can't keep up.
 
@@ -419,7 +426,7 @@ def queue_prediction(
     both waits, so its p90 is taken over the mixture of prompt lengths.
     """
     pf = prefill_times(c, w) if pf is None else pf
-    busy = busy_point(c, w, slots, rps, pf)
+    busy = busy_point(c, w, slots, rps, pf, tpot_margin)
     if w.fixed:
         service = busy.ttft_s + w.output_len * busy.tpot_s
         a = rps * service
@@ -466,7 +473,9 @@ def queue_prediction(
     )
 
 
-def busy_point(c: MeasuredConfig, w: Workload, slots: int, rps: float, pf: list[float] | None = None) -> OperatingPoint:
+def busy_point(
+    c: MeasuredConfig, w: Workload, slots: int, rps: float, pf: list[float] | None = None, tpot_margin: float = 1.0
+) -> OperatingPoint:
     """Expected requests in flight B, from Little's law B = rps * (TTFT(B) + O * TPOT(B)).
 
     The right side grows with B, so iterating from B = 1 climbs to the fixed point.
@@ -474,22 +483,24 @@ def busy_point(c: MeasuredConfig, w: Workload, slots: int, rps: float, pf: list[
     pf = prefill_times(c, w) if pf is None else pf
     b = 1
     for _ in range(slots):
-        p = operating_point(c, w, b, pf)
+        p = operating_point(c, w, b, pf, tpot_margin)
         nxt = max(1, min(slots, math.ceil(rps * (p.ttft_s + w.mean_output * p.tpot_s))))
         if nxt <= b:
             return p
         b = nxt
-    return operating_point(c, w, b, pf)
+    return operating_point(c, w, b, pf, tpot_margin)
 
 
 # On equal cost, prefer less quantization (no accuracy risk), then more latency headroom.
 QUANT_PREFERENCE = {"bf16": 0, "fp8": 1, "awq-int4": 2}
 
 
-def predict(c: MeasuredConfig, w: Workload, max_num_seqs: int, overhead_s: float = 0.0) -> QueuePrediction | None:
+def predict(
+    c: MeasuredConfig, w: Workload, max_num_seqs: int, overhead_s: float = 0.0, tpot_margin: float = 1.0
+) -> QueuePrediction | None:
     """One replica with this max_num_seqs at w.rps (as limited by KV cache and measurements)."""
     slots = min(max_num_seqs, int(c.kv_cache_tokens // w.mean_seq_len), c.max_measured_batch)
-    return queue_prediction(c, w, slots, w.rps, overhead_s) if slots >= 1 else None
+    return queue_prediction(c, w, slots, w.rps, overhead_s, tpot_margin=tpot_margin) if slots >= 1 else None
 
 
 @dataclass(frozen=True)
@@ -500,11 +511,16 @@ class ServeCalibration:
       the online path that offline TTFT measurements miss;
     - by_gpu: p90 TTFT safety factor, the worst measured / predicted (with overhead)
       over that GPU's runs, never below 1. GPUs without runs use the largest.
+    - tpot_by_gpu: the same for median TPOT. The planner sizes the queue with TPOT x this,
+      so a GPU whose TPOT ran over its prediction under load keeps capacity in hand (run
+      070: 36% over at 93% utilization, and the replica fell behind).
     """
 
     overhead_s: float
     by_gpu: dict[str, float]
     ratios: tuple[tuple[str, str, float], ...]  # (run id, gpu, measured / predicted p90)
+    tpot_by_gpu: dict[str, float] = field(default_factory=dict)
+    tpot_ratios: tuple[tuple[str, str, float], ...] = ()  # (run id, gpu, measured / predicted TPOT)
 
     @property
     def default(self) -> float:
@@ -512,6 +528,9 @@ class ServeCalibration:
 
     def __call__(self, gpu: str) -> float:
         return self.by_gpu.get(gpu, self.default)
+
+    def tpot(self, gpu: str) -> float:
+        return self.tpot_by_gpu.get(gpu, max(self.tpot_by_gpu.values(), default=1.0))
 
 
 NO_CALIBRATION = ServeCalibration(0.0, {}, ())
@@ -529,6 +548,9 @@ def serve_runs(results: list[dict], configs: list[MeasuredConfig]) -> list[tuple
             w = Workload.uniform(s["prompt"], s["output"], s.get("range_ratio", 0.0), s["rps"], 1e9, 1e9)
             out.append((r, c, w))
     return out
+
+
+KEPT_UP = 0.9  # achieved / offered request rate below which a serve run counts as overloaded
 
 
 def serve_calibration(
@@ -550,24 +572,41 @@ def serve_calibration(
     results = load_results() if results is None else results
     if configs is None:
         configs = [c for m in registry() for c in candidate_configs(m, results)]
-    preds = []
+    runs = []
     for r, c, w in serve_runs(results, configs):
         # A run with more slots than the curves are trusted for (SGLang past its CUDA-graph
         # limit) can't be predicted; it says nothing about overhead or margins.
-        if c.engine != engine or r["serve"]["max_num_seqs"] > c.max_measured_batch:
+        if c.engine != engine or r["serve"]["max_num_seqs"] > c.max_measured_batch or r["id"] in exclude:
             continue
+        runs.append((r, c, w))
+    measured = lambda r, k: r["result"]["serve"]["result"][k] / 1e3  # noqa: E731
+    # 1. TPOT margins, from the raw predictions.
+    tpot_ratios = []
+    for r, c, w in runs:
         q = predict(c, w, r["serve"]["max_num_seqs"])
-        if q is not None and r["id"] not in exclude:
+        if q is not None:
+            tpot_ratios.append((r["id"], r["gpu"], measured(r, "median_tpot_ms") / q.busy.tpot_s))
+    tpot_by_gpu: dict[str, float] = {}
+    for _, gpu, ratio in tpot_ratios:
+        tpot_by_gpu[gpu] = max(tpot_by_gpu.get(gpu, 1.0), ratio)
+    # 2. Overhead and p90 TTFT margins. A replica that fell behind its load (completed under
+    # KEPT_UP of the offered requests per second) measured a capacity failure, not a queueing
+    # tail; the TPOT margin covers that (run 070), so its TTFT says nothing about the margin.
+    preds = []
+    for r, c, w in runs:
+        res = r["result"]["serve"]["result"]
+        q = predict(c, w, r["serve"]["max_num_seqs"])
+        if q is not None and res["request_throughput"] >= KEPT_UP * w.rps:
             preds.append((r, q))
     if not preds:
         return NO_CALIBRATION
-    measured = lambda r, k: r["result"]["serve"]["result"][k] / 1e3  # noqa: E731
     overhead = max(0.0, statistics.median(measured(r, "median_ttft_ms") - q.ttft_p50_s for r, q in preds))
     ratios = tuple((r["id"], r["gpu"], measured(r, "p90_ttft_ms") / (q.ttft_p90_s + overhead)) for r, q in preds)
     by_gpu: dict[str, float] = {}
     for _, gpu, ratio in ratios:
         by_gpu[gpu] = max(by_gpu.get(gpu, 1.0), ratio)
-    return ServeCalibration(overhead, by_gpu, ratios)
+    tpot_ratios = tuple(tpot_ratios)
+    return ServeCalibration(overhead, by_gpu, ratios, tpot_by_gpu, tpot_ratios)
 
 
 def engine_calibrations(results: list[dict] | None = None) -> dict[str, tuple[ServeCalibration, bool]]:
@@ -586,9 +625,10 @@ def engine_calibrations(results: list[dict] | None = None) -> dict[str, tuple[Se
         if e == "vllm" or not c.ratios:
             out[e] = (c if e == "vllm" else base, e == "vllm")
             continue
-        own = c.default
+        own, own_tpot = c.default, max(c.tpot_by_gpu.values(), default=1.0)
         by_gpu = {g: max(m, own) for g, m in base.by_gpu.items()} | c.by_gpu
-        out[e] = (ServeCalibration(c.overhead_s, by_gpu, c.ratios), True)
+        tpot_by_gpu = {g: max(m, own_tpot) for g, m in base.tpot_by_gpu.items()} | c.tpot_by_gpu
+        out[e] = (ServeCalibration(c.overhead_s, by_gpu, c.ratios, tpot_by_gpu, c.tpot_ratios), True)
     return out
 
 
@@ -615,7 +655,9 @@ def recommend(
         if (quants is not None and c.quant.name not in quants) or (engines is not None and c.engine not in engines):
             continue
         ecal, tested = (cals, True) if isinstance(cals, ServeCalibration) else cals[c.engine]
-        recs.append(replace(evaluate(c, w, ecal(c.gpu.name), ecal.overhead_s), load_tested=tested))
+        recs.append(replace(
+            evaluate(c, w, ecal(c.gpu.name), ecal.overhead_s, ecal.tpot(c.gpu.name)), load_tested=tested
+        ))
 
     def key(r: Recommendation):
         tpot = r.operating.tpot_s if r.operating else 0.0
@@ -629,7 +671,7 @@ def recommend(
 
 def table(w: Workload, recs: list[Recommendation], top: int | None = None) -> str:
     rows = [
-        "| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms | KV cache tokens | Run |",
+        "| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |",
         "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
     feasible = [r for r in recs if r.feasible]
@@ -643,7 +685,7 @@ def table(w: Workload, recs: list[Recommendation], top: int | None = None) -> st
             f"| {gpu} | {ENGINE_LABELS[r.engine].split()[0]}{'' if r.load_tested else ' ³'} | {r.quant}{note} | {r.replicas} | {r.cost_per_hour:.2f} "
             f"| {r.cost_per_million_tokens(w):.3f} | {r.cost_per_million_tokens(w, output_only=True):.3f} "
             f"| {o.batch} ({r.max_num_seqs}) | {r.queue.ttft_p90_s * r.ttft_margin * 1e3:.0f} (×{r.ttft_margin:.2f}) "
-            f"| {o.tpot_s * 1e3:.1f} "
+            f"| {o.tpot_s * 1e3:.1f} (×{r.tpot_margin:.2f}) "
             f"| {r.kv_cache_tokens:,} | {run} |"
         )
     if not feasible:

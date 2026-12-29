@@ -73,7 +73,7 @@ def bench(model: str, prompt: int, output: int, num_prompts: int, rps: float, ou
         "--random-range-ratio", str(range_ratio), "--num-prompts", str(num_prompts), "--request-rate", str(rps),
         "--ignore-eos", "--seed", "0", "--disable-tqdm",
         "--percentile-metrics", "ttft,tpot,itl,e2el", "--metric-percentiles", "50,90,99",
-        "--save-result", "--result-dir", out_dir, "--result-filename", name,
+        "--save-result", "--save-detailed", "--result-dir", out_dir, "--result-filename", name,
     ]
     subprocess.run(cmd, check=True, env={**os.environ, "HF_HUB_OFFLINE": "1"})
     with open(os.path.join(out_dir, name)) as fh:

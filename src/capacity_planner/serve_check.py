@@ -37,11 +37,13 @@ class ServeTarget:
     quant: str
     tp: int = 1
     engine: str = "vllm"
+    range_ratio: float = 0.0  # mixed lengths: uniform in [L (1 - r), L (1 + r)] around the workload's
 
     @property
     def key(self) -> str:
         base = f"{self.model}|{self.workload}|{self.gpu}|{self.quant}|tp{self.tp}"
-        return base if self.engine == "vllm" else f"{base}|{self.engine}"
+        base = base if self.engine == "vllm" else f"{base}|{self.engine}"
+        return base if not self.range_ratio else f"{base}|mixed{self.range_ratio:g}"
 
 
 # The recommender's first or second choice for each, mixing configs vLLM ran for the model
@@ -72,10 +74,22 @@ SGLANG_CHECK = (
 )
 SGLANG_CHECK_PREDICTIONS = PREDICTIONS_DIR / "serve-sglang.json"
 
+# Mixed prompt and output lengths (uniform, as vllm bench serve draws them): the recommender's
+# answer for each config, with the spread modelled, next to what a fixed-length planner would
+# predict for the same replica and load. One SGLang target adds SGLang evidence off the H100.
+MIXED_CHECK = (
+    ServeTarget("Qwen2.5-7B-Instruct", "Chat assistant", "A100-40GB", "bf16", range_ratio=0.9),
+    ServeTarget("Qwen2.5-7B-Instruct", "Long-context interactive", "H100", "bf16", range_ratio=0.75),
+    ServeTarget("Qwen2.5-7B-Instruct", "Offline batch generation", "A100-40GB", "bf16", range_ratio=0.9),
+    ServeTarget("Qwen2.5-7B-Instruct", "Chat assistant", "A100-80GB", "bf16", engine="sglang", range_ratio=0.9),
+)
+MIXED_CHECK_PREDICTIONS = PREDICTIONS_DIR / "serve-mixed.json"
+
 SETS = {
     "step5": (TARGETS, PREDICTIONS),
     "h100-margin": (MARGIN_CHECK, MARGIN_CHECK_PREDICTIONS),
     "sglang": (SGLANG_CHECK, SGLANG_CHECK_PREDICTIONS),
+    "mixed": (MIXED_CHECK, MIXED_CHECK_PREDICTIONS),
 }
 SERVE_SUITE = {"vllm": "serve", "sglang": "sglang-serve"}
 
@@ -83,15 +97,16 @@ SERVE_SUITE = {"vllm": "serve", "sglang": "sglang-serve"}
 def serve_prediction(t: ServeTarget, results: list[dict] | None = None) -> dict:
     results = load_results() if results is None else results
     cal, load_tested = engine_calibrations(results)[t.engine]
-    w = WORKLOADS[t.workload]
+    fixed = WORKLOADS[t.workload]
+    w = Workload.uniform(fixed.prompt_len, fixed.output_len, t.range_ratio, fixed.rps, fixed.ttft_slo_s, fixed.tpot_slo_s)
     configs = {c.key: c for c in candidate_configs(t.model, results) if c.engine == t.engine}
     c = configs[(t.gpu, t.quant, t.tp)]
     rec = evaluate(c, w, cal(t.gpu), cal.overhead_s)
     if not rec.feasible:
         raise ValueError(f"{t.key}: recommender finds it infeasible ({rec.reason})")
     rps = round(w.rps / rec.replicas, 3)
-    per_replica = Workload(w.prompt_len, w.output_len, rps, w.ttft_slo_s, w.tpot_slo_s)
-    q = predict(c, per_replica, rec.max_num_seqs, cal.overhead_s)
+    q = predict(c, w.per_replica(rps), rec.max_num_seqs, cal.overhead_s)
+    serve = {"prompt": fixed.prompt_len, "output": fixed.output_len, "rps": rps, "max_num_seqs": rec.max_num_seqs}
     out = {
         "model": t.model, "gpu": t.gpu, "quant": t.quant, "tp": t.tp,
         "workload": t.workload,
@@ -100,13 +115,19 @@ def serve_prediction(t: ServeTarget, results: list[dict] | None = None) -> dict:
         "replicas": rec.replicas,
         "curves": f"predicted from {c.source}" if c.predicted else c.source,
         # what one replica is run with (bench/runs.py serve parameters)
-        "serve": {"prompt": w.prompt_len, "output": w.output_len, "rps": rps, "max_num_seqs": rec.max_num_seqs},
+        "serve": serve if not t.range_ratio else {**serve, "range_ratio": t.range_ratio},
         "ttft_p50_s": q.ttft_p50_s,
         "ttft_p90_s": q.ttft_p90_s,
         "ttft_margin": rec.ttft_margin,
         "tpot_s": q.busy.tpot_s,
         "busy_batch": q.busy.batch,
     }
+    if t.range_ratio:
+        # The same replica and load as a fixed-length planner would see them: the means only.
+        b = predict(c, fixed.per_replica(rps), rec.max_num_seqs, cal.overhead_s)
+        out["lengths"] = {"prompt_mean": w.mean_prompt, "prompt_cv": w.cv("prompt"),
+                          "output_mean": w.mean_output, "output_cv": w.cv("output")}
+        out["fixed_length_baseline"] = {"ttft_p50_s": b.ttft_p50_s, "ttft_p90_s": b.ttft_p90_s, "tpot_s": b.busy.tpot_s}
     if t.engine != "vllm":  # the step 5 files predate engines: no key means vLLM
         out["engine"] = t.engine
         out["calibration"] = "own serve runs" if load_tested else "borrowed from vLLM (no serve runs on this engine)"
@@ -238,3 +259,47 @@ def outcomes(results: list[dict] | None = None) -> list[dict]:
                 "covered": p["ttft_p90_s"] * p["ttft_margin"] >= m90,
             })
     return out
+
+
+def mixed_table(results: list[dict] | None = None, preds: dict | None = None) -> str:
+    """Mixed-length load tests: spread-aware prediction, fixed-length baseline, measured."""
+    results = load_results() if results is None else results
+    preds = load_predictions(MIXED_CHECK_PREDICTIONS) if preds is None else preds
+    if not preds:
+        return "_No frozen mixed-length predictions yet._"
+    rows = [
+        "| Workload | Replica | Lengths sent: prompt mean (CV) / output mean (CV) | Load (req/s, max_num_seqs) "
+        "| TTFT ms p50: spread-aware / fixed-length / measured | TTFT ms p90: spread-aware / fixed-length / measured "
+        "| TPOT ms: spread-aware / fixed-length / measured | Targets met | Run |",
+        "|---|---|---|---|---:|---:|---:|---|---|",
+    ]
+    ms = lambda x: f"{x * 1e3:.0f}"  # noqa: E731
+    for p in preds.values():
+        s, b = p["serve"], p["fixed_length_baseline"]
+        engine = " (SGLang)" if p.get("engine") == "sglang" else ""
+        head = f"| {p['workload']} ±{s['range_ratio']:.0%} | {p['gpu']} {p['quant']}{engine} "
+        r = measured_run(results, p)
+        if r is None:
+            ln = p["lengths"]
+            rows.append(
+                head + f"| planned {ln['prompt_mean']:.0f} ({ln['prompt_cv']:.2f}) / {ln['output_mean']:.0f} "
+                f"({ln['output_cv']:.2f}) | {s['rps']:g}, {s['max_num_seqs']} "
+                f"| {ms(p['ttft_p50_s'])} / {ms(b['ttft_p50_s'])} / – | {ms(p['ttft_p90_s'])} / {ms(b['ttft_p90_s'])} / – "
+                f"| {p['tpot_s'] * 1e3:.1f} / {b['tpot_s'] * 1e3:.1f} / – | – | not run yet |"
+            )
+            continue
+        res = r["result"]["serve"]["result"]
+        sent = res.get("length_stats", {})
+        sent_txt = " / ".join(
+            f"{sent[k]['mean']:.0f} ({sent[k]['cv']:.2f})" if k in sent else "–" for k in ("prompt", "output")
+        )
+        m50, m90, mtpot = res["median_ttft_ms"] / 1e3, res["p90_ttft_ms"] / 1e3, res["median_tpot_ms"] / 1e3
+        met = "yes" if m90 <= p["slo"]["ttft_p90_s"] and mtpot <= p["slo"]["tpot_s"] else "**no**"
+        rows.append(
+            head + f"| {sent_txt} | {s['rps']:g}, {s['max_num_seqs']} "
+            f"| {ms(p['ttft_p50_s'])} / {ms(b['ttft_p50_s'])} / {ms(m50)} "
+            f"| {ms(p['ttft_p90_s'])} / {ms(b['ttft_p90_s'])} / {ms(m90)} "
+            f"| {p['tpot_s'] * 1e3:.1f} / {b['tpot_s'] * 1e3:.1f} / {mtpot * 1e3:.1f} | {met} "
+            f"| [{r['id']}]({r['github_run_url']}) |"
+        )
+    return "\n".join(rows)

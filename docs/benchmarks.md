@@ -12,6 +12,8 @@ GitHub Actions run that produced them; roofline numbers are ideal bounds.
 4. **Predict unmeasured models and multi-GPU setups**, then check the predictions against new runs (done).
 5. **Load-test recommendations for those models** under `vllm serve` (done).
 6. **SGLang as a second engine**: benchmark, calibrate, load-test, and let the recommender choose the engine (done).
+7. **Usable as a tool**: any Hugging Face model, `pip install`, one CLI (done).
+8. **Mixed prompt and output lengths**: model the spread of real traffic and load-test it (in progress).
 
 
 ## Rule for numbers
@@ -718,3 +720,38 @@ What the four runs (062–065) and two follow-ups (066–067) show:
 <!-- BEGIN GENERATED: sglang_calibration -->
 SGLang serving overhead **10.1 ms** (median measured − predicted p50 TTFT), from 2 serve runs within the CUDA-graph limit (measured / predicted p90: 063-h100-sglang-serve-qwen7b-bf16-longctx ×0.96, 064-h100-sglang-serve-qwen7b-fp8-offline ×0.64). p90 margins: L4 ×1.28, H100 ×1.00, A100-40GB ×1.05, A10G ×1.04, A100-80GB ×1.06; GPUs without an SGLang serve run take vLLM's margin for that GPU.
 <!-- END GENERATED: sglang_calibration -->
+
+## Mixed prompt and output lengths (step 8)
+
+Until step 8 every request in a workload had the same prompt and output length. Real
+traffic mixes short and long requests, and the planner now models that. A workload can
+carry a joint (prompt, output) length distribution:
+
+- a uniform range, as `vllm bench serve` draws it (`--range-ratio`);
+- a log-normal shape around the means (`--prompt-cv`, `--output-cv`);
+- or observed pairs from request logs (`--lengths FILE`).
+
+The spread enters the queueing model where lengths matter:
+
+- **Throughput** follows the means.
+- **The decode step** sees the output-weighted mean context.
+- **The slot queue's** Allen-Cunneen factor uses the variance of the slot service time,
+  which was zero for fixed lengths.
+- **The prefill queue** becomes M/G/1 (Pollaczek-Khinchine).
+- **p90 TTFT** is taken over the mixture of each request's own prefill plus both waits.
+
+With one length, every formula reduces to the step 3–6 model, so no earlier number moved.
+
+Four setups are load-tested with uniform spreads (±90%, or ±75% where ±90% would pass the
+benchmark server's 4,096-token context). Each prediction was frozen in
+`predictions/serve-mixed.json` before the runs. Next to it is what a fixed-length planner
+predicts for the same replica and load, from the means alone.
+
+<!-- BEGIN GENERATED: serve_mixed_check -->
+| Workload | Replica | Lengths sent: prompt mean (CV) / output mean (CV) | Load (req/s, max_num_seqs) | TTFT ms p50: spread-aware / fixed-length / measured | TTFT ms p90: spread-aware / fixed-length / measured | TPOT ms: spread-aware / fixed-length / measured | Targets met | Run |
+|---|---|---|---|---:|---:|---:|---|---|
+| Chat assistant ±90% | A100-40GB bf16 | planned 1024 (0.52) / 256 (0.52) | 5, 109 | 151 / 132 / – | 250 / 230 / – | 22.1 / 22.0 / – | – | not run yet |
+| Long-context interactive ±75% | H100 bf16 | planned 2048 (0.43) / 256 (0.43) | 10, 98 | 124 / 109 / – | 227 / 210 / – | 16.2 / 16.1 / – | – | not run yet |
+| Offline batch generation ±90% | A100-40GB bf16 | planned 512 (0.52) / 512 (0.52) | 10, 256 | 179 / 133 / – | 679 / 261 / – | 46.3 / 38.9 / – | – | not run yet |
+| Chat assistant ±90% | A100-80GB bf16 (SGLang) | planned 1024 (0.52) / 256 (0.52) | 5, 97 | 136 / 111 / – | 273 / 251 / – | 21.2 / 21.2 / – | – | not run yet |
+<!-- END GENERATED: serve_mixed_check -->

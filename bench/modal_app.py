@@ -147,6 +147,7 @@ class Bench:
         extra = [
             "--max-num-seqs", str(serve["max_num_seqs"]), "--prompt", str(serve["prompt"]),
             "--output", str(serve["output"]), "--rps", str(serve["rps"]),
+            "--range-ratio", str(serve.get("range_ratio", 0.0)),
         ]
         rc, log, result = self._run_child("bench.serve_bench", quant, revision, extra)
         if rc != 0:
@@ -189,6 +190,7 @@ class SGLangBench:
                 args += [
                     "--engine", "sglang", "--max-num-seqs", str(serve["max_num_seqs"]), "--prompt", str(serve["prompt"]),
                     "--output", str(serve["output"]), "--rps", str(serve["rps"]),
+                    "--range-ratio", str(serve.get("range_ratio", 0.0)),
                 ]
             else:
                 raise ValueError(f"SGLangBench runs the sglang suites, not {suite!r}")

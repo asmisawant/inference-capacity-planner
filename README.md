@@ -34,13 +34,13 @@ Qwen2.5-7B-Instruct: 1024-token prompts, 256-token outputs, 5 requests/s, TTFT �
 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 29 (110) | 242 (×1.05) | 22.0 | 360,528 | 012-a100-40gb-vllm-bf16 |
 | A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 23 (117) | 230 (×1.06) | 17.6 | 1,045,408 | 013-a100-80gb-vllm-bf16 |
-| A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 28 (97) | 265 (×1.06) | 21.2 | 956,292 | 052-a100-80gb-sglang-bf16 |
+| A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 28 (97) | 250 (×1.00) | 21.2 | 956,292 | 052-a100-80gb-sglang-bf16 |
+| A100-80GB | SGLang | fp8 | 1 | 2.50 | 0.108 | 0.542 | 18 (99) | 239 (×1.00) | 13.7 | 1,061,837 | 055-a100-80gb-sglang-fp8 |
 
-Not feasible: L4 SGLang bf16 (misses SLO: TPOT 57.3 ms at batch 1); L4 vLLM bf16 (misses SLO: TPOT 57.6 ms at batch 1).
+Not feasible: A100-40GB SGLang bf16 (queueing keeps p90 TTFT above target); A100-40GB vLLM bf16 (queueing keeps p90 TTFT above target); L4 SGLang bf16 (misses SLO: TPOT 57.3 ms at batch 1); L4 vLLM bf16 (misses SLO: TPOT 57.6 ms at batch 1).
 
-Recommended: 1 x A100-40GB, vLLM 0.30.0, quant=bf16, tensor_parallel_size=1, max_num_seqs=110, gpu_memory_utilization=0.92; KV cache 360,528 tokens/replica; $2.10/hr, $0.091 per 1M tokens
+Recommended: 1 x A100-80GB, vLLM 0.30.0, quant=bf16, tensor_parallel_size=1, max_num_seqs=117, gpu_memory_utilization=0.92; KV cache 1,045,408 tokens/replica; $2.50/hr, $0.108 per 1M tokens
 ```
 <!-- END GENERATED: quickstart -->
 
@@ -72,7 +72,7 @@ capacity-planner gpus     # GPU specs and prices
 
 <!-- BEGIN GENERATED: accuracy_summary -->
 - **Models it was never tuned on** (Granite-8B, Qwen-32B, including 2-GPU setups): over 9 benchmark runs and 118 measured points, the median error of the predicted time to first token is 5% and of the decode step 9%. The roofline alone, with GPU efficiencies from microbenchmarks, is off by 31% and 19%.
-- **Recommendations under real load**: 10 recommended setups were load-tested with `vllm serve` or SGLang's server after their predictions were committed. 8 met their p90 TTFT and TPOT targets; the misses (runs 045, 065) led to fixes in the planner, described in the benchmark log. The predicted p90 TTFT, with its safety margin, was at or above the measured one in 5 of 10.
+- **Recommendations under real load**: 14 recommended setups were load-tested with `vllm serve` or SGLang's server after their predictions were committed. 11 met their p90 TTFT and TPOT targets; the misses (runs 045, 065, 070) led to fixes in the planner, described in the benchmark log. The predicted p90 TTFT, with its safety margin, was at or above the measured one in 8 of 14.
 <!-- END GENERATED: accuracy_summary -->
 
 All predictions in those checks were committed before the GPU runs that tested them. The

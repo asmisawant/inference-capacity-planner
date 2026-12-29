@@ -3,10 +3,26 @@
 from __future__ import annotations
 
 import json
+import os
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from importlib import resources
+from pathlib import Path
 
 DTYPE_BYTES = {"bf16": 2.0, "fp16": 2.0, "fp8": 1.0, "int8": 1.0}
+
+
+class UnsupportedModel(ValueError):
+    """The config is not one the roofline formulas cover."""
+
+
+# Keys whose presence (non-zero) marks a mixture-of-experts model.
+MOE_KEYS = ("num_local_experts", "num_experts", "n_routed_experts", "moe_intermediate_size")
+REQUIRED_KEYS = (
+    "hidden_size", "intermediate_size", "num_hidden_layers", "num_attention_heads", "vocab_size",
+    "max_position_embeddings",
+)
 
 
 @dataclass(frozen=True)
@@ -26,8 +42,18 @@ class ModelSpec:
     @classmethod
     def from_hf_config(cls, name: str, cfg: dict) -> "ModelSpec":
         """Decoder-only transformer with GQA attention and a gated (SwiGLU) MLP."""
+        moe = [k for k in MOE_KEYS if cfg.get(k)]
+        if moe:
+            raise UnsupportedModel(f"{name}: mixture-of-experts models are not modelled yet (config has {moe[0]})")
+        if "text_config" in cfg:
+            raise UnsupportedModel(f"{name}: multimodal configs (text_config) are not modelled yet")
+        missing = [k for k in REQUIRED_KEYS if k not in cfg]
+        if missing:
+            raise UnsupportedModel(
+                f"{name}: not a standard decoder-only transformer config (missing {', '.join(missing)})"
+            )
         if cfg.get("mlp_bias"):
-            raise ValueError(f"{name}: MLP biases are not modelled")
+            raise UnsupportedModel(f"{name}: MLP biases are not modelled")
         if "attention_bias" in cfg:
             qkv_bias = bool(cfg["attention_bias"])
         else:  # Qwen2 configs don't carry the flag; their q/k/v projections have biases
@@ -128,18 +154,76 @@ DEFAULT_MODEL = "Qwen2.5-7B-Instruct"
 class ModelEntry:
     name: str
     repo: str  # Hugging Face repo of the BF16 weights
-    file: str  # config.json snapshot in capacity_planner/data
+    file: str | None = None  # config.json snapshot in capacity_planner/data; None: fetched from the Hub
     awq_repo: str | None = None  # official AWQ int4 checkpoint, if any
 
 
 def registry() -> dict[str, ModelEntry]:
+    """The models this repo benchmarked, with their configs pinned in capacity_planner/data."""
     text = resources.files("capacity_planner").joinpath("data", "models.json").read_text()
     return {m["name"]: ModelEntry(**m) for m in json.loads(text)["models"]}
 
 
-def load_model(name: str = DEFAULT_MODEL) -> ModelSpec:
+def resolve_model(name: str) -> ModelEntry:
+    """A registry model by name or Hugging Face repo id (any case), else any Hub repo id
+    ("owner/name"), whose config is fetched on first use."""
     entries = registry()
-    if name not in entries:
-        raise KeyError(f"unknown model {name!r}; known: {sorted(entries)}")
-    text = resources.files("capacity_planner").joinpath("data", entries[name].file).read_text()
-    return ModelSpec.from_hf_config(name, json.loads(text))
+    if name in entries:
+        return entries[name]
+    for e in entries.values():
+        if name.lower() in (e.name.lower(), e.repo.lower()):
+            return e
+    if name.count("/") == 1 and all(name.split("/")):
+        return ModelEntry(name=name, repo=name)
+    raise KeyError(
+        f"unknown model {name!r}: give a Hugging Face repo id like 'owner/name', or one of {sorted(entries)}"
+    )
+
+
+def cache_dir() -> Path:
+    return Path(os.environ.get("CAPACITY_PLANNER_CACHE", Path.home() / ".cache" / "capacity-planner"))
+
+
+HUB_URL = "https://huggingface.co/{repo}/resolve/{revision}/config.json"
+
+
+def fetch_hub_config(repo: str, revision: str = "main") -> dict:
+    """config.json of a Hub repo, cached under cache_dir(). HF_TOKEN is sent if set, which
+    gated repos (e.g. Llama) need after their license is accepted on the Hub."""
+    path = cache_dir() / "hub" / repo.replace("/", "--") / revision / "config.json"
+    if path.exists():
+        return json.loads(path.read_text())
+    req = urllib.request.Request(HUB_URL.format(repo=repo, revision=revision))
+    token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            cfg = json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise PermissionError(
+                f"{repo} is gated or private: accept its license on huggingface.co and set HF_TOKEN"
+            ) from None
+        if e.code == 404:
+            raise KeyError(f"no config.json for {repo!r} on the Hugging Face Hub") from None
+        raise
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(cfg))
+    return cfg
+
+
+def model_config(entry: ModelEntry) -> dict:
+    if entry.file:
+        return json.loads(resources.files("capacity_planner").joinpath("data", entry.file).read_text())
+    return fetch_hub_config(entry.repo)
+
+
+def load_model(name: str = DEFAULT_MODEL) -> ModelSpec:
+    entry = resolve_model(name)
+    return ModelSpec.from_hf_config(entry.name, model_config(entry))
+
+
+def is_benchmarked(name: str) -> bool:
+    """True for registry models (the ones with benchmark runs); False for Hub models."""
+    return resolve_model(name).name in registry()

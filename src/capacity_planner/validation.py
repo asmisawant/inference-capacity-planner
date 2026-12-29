@@ -18,19 +18,54 @@ RESULTS_DIR = Path(__file__).resolve().parents[2] / "results"
 NO_RESULTS = "_No benchmark results yet._"
 
 
+SNAPSHOT = "results-snapshot.json"  # in capacity_planner/data
+
+
 def load_results(results_dir: Path = RESULTS_DIR) -> list[dict]:
     """Successful runs, oldest first. Later runs of the same (gpu, suite, quant) win in tables.
 
     Runs from before multi-model support carry no model/tp: they are Qwen-7B on one GPU.
+    An installed package has no results/ directory: it reads the snapshot of it shipped in
+    capacity_planner/data (see write_snapshot).
     """
     if not results_dir.exists():
-        return []
+        return _snapshot_results() if results_dir == RESULTS_DIR else []
     recs = [json.loads(p.read_text()) for p in sorted(results_dir.glob("*.json"))]
     recs = [r for r in recs if r.get("status") == "ok" and gpu_matches(r)]
     for r in recs:
         r.setdefault("model", DEFAULT_MODEL)
         r.setdefault("tp", 1)
     return sorted(recs, key=lambda r: r["finished_at"])
+
+
+def _strip(o):
+    """Drop per-trial detail the planner never reads."""
+    if isinstance(o, dict):
+        return {k: _strip(v) for k, v in o.items() if k != "trials"}
+    if isinstance(o, list):
+        return [_strip(x) for x in o]
+    return o
+
+
+def snapshot(results: list[dict]) -> str:
+    return json.dumps(_strip(results), sort_keys=True, separators=(",", ":")) + "\n"
+
+
+def _snapshot_results() -> list[dict]:
+    from importlib import resources
+
+    f = resources.files("capacity_planner").joinpath("data", SNAPSHOT)
+    return json.loads(f.read_text()) if f.is_file() else []
+
+
+def write_snapshot(results_dir: Path = RESULTS_DIR) -> bool:
+    """Write the packaged snapshot of results_dir; True if it changed."""
+    path = Path(__file__).resolve().parent / "data" / SNAPSHOT
+    text = snapshot(load_results(results_dir))
+    if path.exists() and path.read_text() == text:
+        return False
+    path.write_text(text)
+    return True
 
 
 def gpu_matches(r: dict) -> bool:

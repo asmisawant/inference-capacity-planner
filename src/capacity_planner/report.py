@@ -133,6 +133,8 @@ def main(argv: list[str] | None = None) -> int:
         path: Path = args.update_readme
         path.write_text(render_readme(path.read_text()))
         print(f"updated {path}")
+        if validation.write_snapshot():
+            print(f"updated capacity_planner/data/{validation.SNAPSHOT}")
     else:
         for key, fn in SECTIONS.items():
             print(f"## {key}\n\n{fn()}\n")

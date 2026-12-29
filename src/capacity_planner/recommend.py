@@ -505,31 +505,10 @@ def engine_args(r: Recommendation) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Recommend a GPU + serving config for a model in the registry.")
-    ap.add_argument("--model", default=DEFAULT_MODEL, choices=sorted(registry()))
-    ap.add_argument("--prompt", type=int, required=True, help="prompt tokens per request")
-    ap.add_argument("--output", type=int, required=True, help="output tokens per request")
-    ap.add_argument("--rps", type=float, required=True, help="requests per second")
-    ap.add_argument("--ttft-ms", type=float, required=True, help="time-to-first-token target")
-    ap.add_argument("--tpot-ms", type=float, required=True, help="time-per-output-token target")
-    ap.add_argument("--quant", action="append", choices=["bf16", "fp8", "awq-int4"], help="allow only these")
-    ap.add_argument("--engine", action="append", choices=sorted(ENGINE_LABELS), help="allow only these")
-    ap.add_argument("--top", type=int, default=5)
-    a = ap.parse_args(argv)
-    w = Workload(a.prompt, a.output, a.rps, a.ttft_ms / 1e3, a.tpot_ms / 1e3)
-    recs = recommend(w, set(a.quant) if a.quant else None, model=a.model, engines=set(a.engine) if a.engine else None)
-    print(f"{a.model}: {describe(w)}\n")
-    print(table(w, recs, a.top))
-    best = next((r for r in recs if r.feasible), None)
-    if best:
-        print(
-            f"\nRecommended{' (predicted, not yet benchmarked for this model)' if best.predicted else ''}: "
-            f"{best.replicas} x {best.gpu if best.gpus_per_replica == 1 else f'{best.gpus_per_replica}x {best.gpu}'}, "
-            f"{ENGINE_LABELS[best.engine]}, quant={best.quant}, {engine_args(best)}, "
-            f"KV cache {best.kv_cache_tokens:,} tokens/replica, ${best.cost_per_hour:.2f}/hr, "
-            f"${best.cost_per_million_tokens(w):.3f}/1M tokens"
-        )
-    return 0
+    """`python -m capacity_planner.recommend ...` = `capacity-planner recommend ...`."""
+    from .cli import main as cli_main
+
+    return cli_main(["recommend", *(sys.argv[1:] if argv is None else argv)])
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ dependencies = []
 dev = ["pytest>=8"]
 
 [project.scripts]
-capacity-planner = "capacity_planner.report:main"
+capacity-planner = "capacity_planner.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

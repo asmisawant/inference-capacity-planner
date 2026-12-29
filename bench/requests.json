@@ -611,6 +611,41 @@
         "max_num_seqs": 256,
         "range_ratio": 0.9
       }
+    },
+    {
+      "id": "074-h100-vllm-qwen3moe30b-bf16",
+      "gpu": "H100",
+      "suite": "vllm",
+      "quant": "bf16",
+      "model": "Qwen3-30B-A3B-Instruct"
+    },
+    {
+      "id": "075-h100-vllm-qwen3moe30b-fp8",
+      "gpu": "H100",
+      "suite": "vllm",
+      "quant": "fp8",
+      "model": "Qwen3-30B-A3B-Instruct"
+    },
+    {
+      "id": "076-a100-80gb-vllm-qwen3moe30b-bf16",
+      "gpu": "A100-80GB",
+      "suite": "vllm",
+      "quant": "bf16",
+      "model": "Qwen3-30B-A3B-Instruct"
+    },
+    {
+      "id": "077-l4-vllm-olmoe7b-bf16",
+      "gpu": "L4",
+      "suite": "vllm",
+      "quant": "bf16",
+      "model": "OLMoE-1B-7B-Instruct"
+    },
+    {
+      "id": "078-a100-80gb-vllm-olmoe7b-bf16",
+      "gpu": "A100-80GB",
+      "suite": "vllm",
+      "quant": "bf16",
+      "model": "OLMoE-1B-7B-Instruct"
     }
   ]
 }

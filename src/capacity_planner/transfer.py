@@ -337,3 +337,31 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def error_stats(results: list[dict] | None = None, preds: dict | None = None) -> dict | None:
+    """Median |predicted / measured - 1| over every measured point of the frozen predictions,
+    for the transfer and for the roofline alone. None before any target was run."""
+    results = load_results() if results is None else results
+    preds = load_predictions() if preds is None else preds
+    errs: dict[str, list[float]] = {"ttft": [], "ttft_roof": [], "step": [], "step_roof": []}
+    runs = 0
+    for p in preds.values():
+        r = measured_run(results, p)
+        if r is None:
+            continue
+        runs += 1
+        v = r["result"]["vllm"]
+        meas = {
+            "ttft": {str(t["prompt_len"]): t["ttft_s_median"] for t in v["ttft"]},
+            "step": {str(d["batch"]): d["decode_step_s"] for d in v["decode"] if "decode_step_s" in d},
+        }
+        for name, pk in (("ttft", "ttft_s"), ("step", "decode_step_s")):
+            m = meas[name]
+            errs[name] += [abs(p[pk][k] / m[k] - 1) for k in p[pk] if k in m]
+            errs[name + "_roof"] += [abs(p[pk + "_roofline"][k] / m[k] - 1) for k in p[pk] if k in m]
+    if not runs:
+        return None
+    return {"runs": runs, "points": len(errs["ttft"]) + len(errs["step"])} | {
+        k: statistics.median(v) for k, v in errs.items()
+    }

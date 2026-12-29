@@ -1,15 +1,21 @@
 from pathlib import Path
 
-from capacity_planner.report import render_readme
+import pytest
 
-README = Path(__file__).resolve().parents[1] / "README.md"
+from capacity_planner.report import DOCS, ROOT, SECTIONS, render
 
 
-def test_readme_generated_sections_are_up_to_date():
-    text = README.read_text()
-    assert render_readme(text) == text, (
-        "README tables are stale: run `python -m capacity_planner.report --update-readme`"
+@pytest.mark.parametrize("name", list(DOCS))
+def test_generated_sections_are_up_to_date(name):
+    text = (ROOT / name).read_text()
+    assert render(text, DOCS[name]) == text, (
+        f"{name} is stale: run `python -m capacity_planner.report --update-readme`"
     )
+
+
+def test_every_section_has_one_home():
+    homes = [k for keys in DOCS.values() for k in keys]
+    assert sorted(homes) == sorted(SECTIONS)
 
 
 def test_packaged_results_snapshot_is_up_to_date():

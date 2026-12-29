@@ -217,3 +217,24 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def outcomes(results: list[dict] | None = None) -> list[dict]:
+    """Every frozen load-test prediction that has a run: did the run meet the workload's
+    targets, and did p90 x margin cover the measured p90?"""
+    results = load_results() if results is None else results
+    out = []
+    for set_name, (_, path) in SETS.items():
+        for key, p in load_predictions(path).items():
+            r = measured_run(results, p)
+            if r is None:
+                continue
+            res = r["result"]["serve"]["result"]
+            m90, mtpot = res["p90_ttft_ms"] / 1e3, res["median_tpot_ms"] / 1e3
+            out.append({
+                "set": set_name, "key": key, "run": r["id"], "model": p["model"],
+                "engine": p.get("engine", "vllm"),
+                "met": m90 <= p["slo"]["ttft_p90_s"] and mtpot <= p["slo"]["tpot_s"],
+                "covered": p["ttft_p90_s"] * p["ttft_margin"] >= m90,
+            })
+    return out

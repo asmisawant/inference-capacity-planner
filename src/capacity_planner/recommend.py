@@ -442,7 +442,7 @@ def table(w: Workload, recs: list[Recommendation], top: int | None = None) -> st
     if any(r.predicted for r in shown):
         out += (
             "\n\n² never run for this model: curves transferred from the named Qwen2.5-7B run "
-            "(see \"Predicting models we never benchmarked\")."
+            "(see \"Predicting models we never benchmarked\" in docs/benchmarks.md)."
         )
     if any(not r.load_tested for r in shown):
         out += (

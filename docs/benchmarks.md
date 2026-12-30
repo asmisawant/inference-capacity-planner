@@ -105,7 +105,7 @@ GPU runs are launched by GitHub Actions (`.github/workflows/bench.yml`) on [Moda
 - **Results:** each run is committed as `results/<id>.json` together with the tables below, which the workflow regenerates.
 
 Spend so far: <!-- BEGIN GENERATED: bench_spend -->
-82 runs (67 succeeded), at most **$17.02** of GPU time (runner wall-clock × Modal GPU price × 1.1 for CPU/RAM).
+86 runs (71 succeeded), at most **$18.04** of GPU time (runner wall-clock × Modal GPU price × 1.1 for CPU/RAM).
 <!-- END GENERATED: bench_spend -->
 
 Configurations that did not run: **FP8 on A100-80GB** fails at vLLM 0.30.0 engine startup twice, in two different places: in torch.compile (run 016, `InductorError: auto_functionalized was not removed`) and, with the eager compile backend, in the CUTLASS FP8 GEMM (run 022, `cutlass_scaled_mm_sm80_epilogue`). The A100 has no FP8 tensor cores, so this is vLLM's weight-only FP8 path. Not retried.
@@ -536,9 +536,9 @@ Not feasible: A10G vLLM awq-int4 (misses SLO: TTFT 1089 ms at batch 1); L4 vLLM 
 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 37 (89) | 264 (×1.06) | 28.2 (×1.08) | 155,504 | 076-a100-80gb-vllm-qwen3moe30b-bf16 |
 | A100-80GB | SGLang | fp8 | 1 | 2.50 | 0.108 | 0.542 | 43 (96) | 157 (×1.00) | 33.3 (×1.00) | 390,916 | predicted ² from 055-a100-80gb-sglang-fp8 |
-| H100 | vLLM | bf16 | 1 | 3.95 | 0.171 | 0.857 | 49 (103) | 193 (×1.29) | 37.9 (×1.19) | 137,567 | predicted ² from 014-h100-vllm-bf16 |
-| H100 | SGLang | bf16 | 1 | 3.95 | 0.171 | 0.857 | 50 (69) | 131 (×1.00) | 38.4 (×1.19) | 89,067 | predicted ² from 053-h100-sglang-bf16 |
+| H100 | vLLM | fp8 | 1 | 3.95 | 0.171 | 0.857 | 13 (144) | 175 (×1.29) | 9.7 (×1.19) | 446,848 | 075-h100-vllm-qwen3moe30b-fp8 |
 
 ² never run for this model: curves transferred from the named Qwen2.5-7B run (see "Predicting models we never benchmarked" in docs/benchmarks.md).
 
@@ -547,8 +547,8 @@ Not feasible: A10G vLLM awq-int4 (misses SLO: TTFT 1089 ms at batch 1); L4 vLLM 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 31 (117) | 114 (×1.21) | 24.0 (×1.36) | 168,323 | predicted ² from 012-a100-40gb-vllm-bf16 |
+| L4 | vLLM | bf16 | 3 | 2.40 | 0.104 | 0.520 | 19 (32) | 340 (×1.28) | 43.9 (×1.01) | 49,488 | 077-l4-vllm-olmoe7b-bf16 |
 | L4 | vLLM | fp8 | 3 | 2.40 | 0.104 | 0.520 | 18 (26) | 223 (×1.28) | 41.0 (×1.01) | 95,355 | predicted ² from 015-l4-vllm-fp8 |
-| A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 15 (168) | 63 (×1.00) | 11.4 (×1.00) | 429,004 | predicted ² from 052-a100-80gb-sglang-bf16 |
 
 ² never run for this model: curves transferred from the named Qwen2.5-7B run (see "Predicting models we never benchmarked" in docs/benchmarks.md).
 <!-- END GENERATED: recommend_other_models -->
@@ -854,8 +854,10 @@ before the runs:
 | Model | GPUs | Quant | KV tokens: predicted / measured | Non-KV overhead GiB: Qwen-7B / measured | TTFT ms at 1024: predicted / measured | TTFT worst error: transfer / roofline | Decode step ms at batch 1: predicted / measured | Decode worst error: transfer / roofline | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---|
 | Qwen3-30B-A3B-Instruct | H100 | bf16 | 137,567 / – | – | 30 / – | – | 2.7 / – | – | not run yet |
-| Qwen3-30B-A3B-Instruct | H100 | fp8 | 441,835 / – | – | 22 / – | – | 2.0 / – | – | not run yet |
-| Qwen3-30B-A3B-Instruct | A100-80GB | bf16 | 143,574 / – | – | 46 / – | – | 4.4 / – | – | not run yet |
-| OLMoE-1B-7B-Instruct | L4 | bf16 | 37,251 / – | – | 64 / – | – | 10.0 / – | – | not run yet |
-| OLMoE-1B-7B-Instruct | A100-80GB | bf16 | 467,986 / – | – | 15 / – | – | 1.7 / – | – | not run yet |
+| Qwen3-30B-A3B-Instruct | H100 | fp8 | 441,835 / 446,848 | 3.74 / 3.29 | 22 / 48 | +61% / -77% | 2.0 / 4.1 | +109% / -66% | [075-h100-vllm-qwen3moe30b-fp8](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52635122336) |
+| Qwen3-30B-A3B-Instruct | A100-80GB | bf16 | 143,574 / 155,504 | 3.48 / 2.43 | 46 / 71 | +49% / -55% | 4.4 / 7.2 | +170% / +134% | [076-a100-80gb-vllm-qwen3moe30b-bf16](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52635122336) |
+| OLMoE-1B-7B-Instruct | L4 | bf16 | 37,251 / 49,488 | 3.15 / 1.76 | 64 / 97 | -34% / -45% | 10.0 / 10.4 | +107% / +98% | [077-l4-vllm-olmoe7b-bf16](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52635122336) |
+| OLMoE-1B-7B-Instruct | A100-80GB | bf16 | 467,986 / 480,224 | 3.48 / 2.09 | 15 / 28 | -46% / -68% | 1.7 / 2.8 | -182% / -171% | [078-a100-80gb-vllm-olmoe7b-bf16](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52635122336) |
+
+Across 20 measured TTFT points and 32 decode-step points, the median |error| is 34% (TTFT) and 46% (decode) for the transfer, against 45% and 41% for the roofline alone.
 <!-- END GENERATED: transfer_check_moe -->

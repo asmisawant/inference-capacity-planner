@@ -16,7 +16,7 @@ GitHub Actions run that produced them; roofline numbers are ideal bounds.
 8. **Mixed prompt and output lengths**: model the spread of real traffic, load-test it, and add a TPOT safety margin (done).
 9. **Mixture-of-experts models**: model expert weights and reads, benchmark with real text, and fit and hold-out-test an MoE correction (done).
 10. **MoE plans under load**: load-test the recommender's MoE answers with real-text prompts, replace the offline MoE safety factors with the serve margins, and stop planning tensor-parallel MoE (done).
-11. **Shared prompt prefixes**: plan prefix caching for a prefix every request shares, and load-test it (in progress).
+11. **Shared prompt prefixes**: plan prefix caching for a prefix every request shares, load-test it, and detect a saturated replica in the serve calibration (done).
 
 
 ## Rule for numbers
@@ -1132,3 +1132,10 @@ before the runs:
 
 Over 2 runs, the median |error| is 10% for p50 TTFT, 19% for p90 TTFT and 3% for TPOT.
 <!-- END GENERATED: serve_prefix_holdout -->
+
+**Both met their targets.** Neither replica saturated (at most 20 of 43 and 10 of 58 slots in use
+on average), both logged the expected 75% prefix-cache hit rate, and TPOT was within 3% of the
+prediction on both. p90 TTFT came in 15–22% above the raw prediction. The L4's margin (×1.31)
+just covered it (288 vs 284 ms). The A10G's (×1.06) didn't (148 vs 165 ms), though 165 ms is far
+inside the 500 ms target. With both runs in the calibration the A10G p90 margin becomes ×1.18 and
+the L4 TPOT margin ×1.02.

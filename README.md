@@ -34,9 +34,9 @@ Qwen2.5-7B-Instruct: 1024-token prompts, 256-token outputs, 5 requests/s, TTFT �
 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 48 (76) | 292 (×1.26) | 37.1 (×1.28) | 360,528 | 012-a100-40gb-vllm-bf16 |
-| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 27 (105) | 229 (×1.08) | 20.5 (×1.08) | 1,045,408 | 013-a100-80gb-vllm-bf16 |
+| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 48 (76) | 291 (×1.25) | 37.1 (×1.28) | 360,528 | 012-a100-40gb-vllm-bf16 |
 | A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 28 (97) | 250 (×1.00) | 21.2 (×1.00) | 956,292 | 052-a100-80gb-sglang-bf16 |
+| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 29 (99) | 250 (×1.17) | 22.1 (×1.13) | 1,045,408 | 013-a100-80gb-vllm-bf16 |
 
 Not feasible: L4 SGLang bf16 (misses SLO: TPOT 68.3 ms at batch 1); L4 vLLM bf16 (misses SLO: TPOT 59.0 ms at batch 1).
 
@@ -66,6 +66,11 @@ capacity-planner recommend --prompt 1024 --output 256 --prompt-cv 1.0 --output-c
     --rps 5 --ttft-ms 500 --tpot-ms 50
 capacity-planner recommend --lengths requests.csv --rps 5 --ttft-ms 500 --tpot-ms 50
 
+# Requests come in clumps rather than at random: burstiness below 1 (vllm bench serve's
+# --burstiness); for load that changes over the day, plan for the peak --rps
+capacity-planner recommend --prompt 1024 --output 256 --burstiness 0.25 \
+    --rps 5 --ttft-ms 500 --tpot-ms 50
+
 # Every prompt starts with the same 1,536-token system prompt: plan with prefix caching on
 capacity-planner recommend --prompt 2048 --output 256 --prefix-len 1536 \
     --rps 20 --ttft-ms 300 --tpot-ms 30
@@ -82,7 +87,7 @@ capacity-planner gpus     # GPU specs and prices
 
 <!-- BEGIN GENERATED: accuracy_summary -->
 - **Models it was never tuned on** (Granite-8B, Qwen-32B, including 2-GPU setups): over 9 benchmark runs and 118 measured points, the median error of the predicted time to first token is 5% and of the decode step 9%. The roofline alone, with GPU efficiencies from microbenchmarks, is off by 31% and 19%.
-- **Recommendations under real load**: 28 recommended setups were load-tested with `vllm serve` or SGLang's server after their predictions were committed. 23 met their p90 TTFT and TPOT targets; the misses (runs 045, 065, 070, 094, 097) led to fixes in the planner, described in the benchmark log. The predicted p90 TTFT, with its safety margin, was at or above the measured one in 17 of 28.
+- **Recommendations under real load**: 33 recommended setups were load-tested with `vllm serve` or SGLang's server after their predictions were committed. 27 met their p90 TTFT and TPOT targets; the misses (runs 045, 065, 070, 094, 097, 101) led to fixes in the planner, described in the benchmark log. The predicted p90 TTFT, with its safety margin, was at or above the measured one in 21 of 33.
 <!-- END GENERATED: accuracy_summary -->
 
 All predictions in those checks were committed before the GPU runs that tested them. The
@@ -120,10 +125,10 @@ All predictions in those checks were committed before the GPU runs that tested t
   MoE model across GPUs ran far slower than modelled (steps 9–10 in
   [docs/benchmarks.md](docs/benchmarks.md)). DeepSeek-style latent attention, natively MXFP4 checkpoints
   (gpt-oss) and multimodal configs are refused, not guessed.
-- **Traffic:** random (Poisson) arrivals with fixed or mixed prompt and output lengths.
+- **Traffic:** random (Poisson) or bursty (`--burstiness`) arrivals with fixed or mixed prompt
+  and output lengths. Load that varies over the day is planned at the peak rate you give.
   A prompt prefix shared by every request is cached and held once (`--prefix-len`); partly
-  shared prefixes (several system prompts, multi-turn chat) and bursty or time-varying load
-  are not modelled yet.
+  shared prefixes (several system prompts, multi-turn chat) are not modelled yet.
 - **Quality:** FP8 and AWQ are treated as acceptable when cheaper. Check model quality
   for your task before using them.
 

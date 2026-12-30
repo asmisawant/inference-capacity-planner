@@ -1,0 +1,82 @@
+{
+  "method": "capacity_planner.serve_check: recommender output for one replica at its share of the load",
+  "serving_overhead_s": 0.036563071660368665,
+  "predictions": {
+    "Qwen2.5-7B-Instruct|Chat assistant|A100-80GB|bf16|tp1|burst0.25": {
+      "model": "Qwen2.5-7B-Instruct",
+      "gpu": "A100-80GB",
+      "quant": "bf16",
+      "tp": 1,
+      "workload": "Chat assistant",
+      "slo": {
+        "ttft_p90_s": 0.5,
+        "tpot_s": 0.05
+      },
+      "total_rps": 5,
+      "replicas": 2,
+      "curves": "013-a100-80gb-vllm-bf16",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 2.5,
+        "max_num_seqs": 99,
+        "burstiness": 0.25
+      },
+      "ttft_p50_s": 0.1374201634815719,
+      "ttft_p90_s": 0.3685530173526059,
+      "ttft_margin": 1.1716107414699377,
+      "tpot_s": 0.013027942931744139,
+      "busy_batch": 9,
+      "tpot_margin": 1.1327587211504078,
+      "with_tpot_margin": {
+        "ttft_p90_s": 0.3690076211146217,
+        "tpot_s": 0.01513570470425531,
+        "utilization": 0.09982713880076817
+      },
+      "poisson_baseline": {
+        "ttft_p50_s": 0.12023192666344774,
+        "ttft_p90_s": 0.15297919420626616,
+        "tpot_s": 0.013027942931744139
+      },
+      "replicas_if_poisson": 1
+    },
+    "Qwen2.5-7B-Instruct|Long-context interactive|H100|fp8|tp1|burst0.25": {
+      "model": "Qwen2.5-7B-Instruct",
+      "gpu": "H100",
+      "quant": "fp8",
+      "tp": 1,
+      "workload": "Long-context interactive",
+      "slo": {
+        "ttft_p90_s": 0.3,
+        "tpot_s": 0.03
+      },
+      "total_rps": 20,
+      "replicas": 3,
+      "curves": "017-h100-vllm-fp8",
+      "serve": {
+        "prompt": 2048,
+        "output": 256,
+        "rps": 6.667,
+        "max_num_seqs": 106,
+        "burstiness": 0.25
+      },
+      "ttft_p50_s": 0.09468290123916939,
+      "ttft_p90_s": 0.22477331886902793,
+      "ttft_margin": 1.312634291667455,
+      "tpot_s": 0.0064933586565256215,
+      "busy_batch": 12,
+      "tpot_margin": 1.1931937194652025,
+      "with_tpot_margin": {
+        "ttft_p90_s": 0.22592213198131597,
+        "tpot_s": 0.008393664201405703,
+        "utilization": 0.13759838573443514
+      },
+      "poisson_baseline": {
+        "ttft_p50_s": 0.07779840269203825,
+        "ttft_p90_s": 0.10264374320614594,
+        "tpot_s": 0.0064933586565256215
+      },
+      "replicas_if_poisson": 2
+    }
+  }
+}

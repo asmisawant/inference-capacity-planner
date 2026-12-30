@@ -40,6 +40,7 @@ class ServeTarget:
     range_ratio: float = 0.0  # mixed lengths: uniform in [L (1 - r), L (1 + r)] around the workload's
     prompts: str = "random"  # "text": real-text prompts (the serve-text suite)
     prefix: int = 0  # leading prompt tokens shared by every request, prefix caching on
+    burstiness: float = 1.0  # gamma gaps between arrivals (vllm bench serve --burstiness); 1: Poisson
 
     @property
     def key(self) -> str:
@@ -47,6 +48,7 @@ class ServeTarget:
         base = base if self.engine == "vllm" else f"{base}|{self.engine}"
         base = base if not self.range_ratio else f"{base}|mixed{self.range_ratio:g}"
         base = base if not self.prefix else f"{base}|prefix{self.prefix}"
+        base = base if self.burstiness == 1.0 else f"{base}|burst{self.burstiness:g}"
         return base if self.prompts == "random" else f"{base}|{self.prompts}"
 
 
@@ -144,6 +146,26 @@ PREFIX_HOLDOUT = (
 )
 PREFIX_HOLDOUT_PREDICTIONS = PREDICTIONS_DIR / "serve-prefix-holdout.json"
 
+# Bursty arrivals (step 12): gamma gaps between requests (vllm bench serve --burstiness). The
+# recommender's top pick for chat and long-context traffic in clumps (gaps' CV^2 4), and for
+# chat in tighter clumps (CV^2 10).
+BURST_CHECK = (
+    ServeTarget("Qwen2.5-7B-Instruct", "Chat assistant", "A100-80GB", "bf16", burstiness=0.25),
+    ServeTarget("Qwen2.5-7B-Instruct", "Long-context interactive", "H100", "fp8", burstiness=0.25),
+    ServeTarget("Qwen2.5-7B-Instruct", "Chat assistant", "H100", "bf16", burstiness=0.1),
+)
+BURST_CHECK_PREDICTIONS = PREDICTIONS_DIR / "serve-burst.json"
+
+# Runs 101-103 measured p90 TTFT 21-40% above the frozen predictions: the Poisson halving for
+# fixed-length service was kept under bursts, where Kingman / Allen-Cunneen give (ca2 + 1) /
+# (ca2 + cs2) instead (recommend.service_factor). Two checks the corrected model wasn't fitted
+# on: the failed setup (A100-80GB chat) at its new answer, and the tight long-context pick.
+BURST_HOLDOUT = (
+    ServeTarget("Qwen2.5-7B-Instruct", "Chat assistant", "A100-80GB", "bf16", burstiness=0.25),
+    ServeTarget("Qwen2.5-7B-Instruct", "Long-context interactive", "H100", "fp8", burstiness=0.25),
+)
+BURST_HOLDOUT_PREDICTIONS = PREDICTIONS_DIR / "serve-burst-holdout.json"
+
 SETS = {
     "step5": (TARGETS, PREDICTIONS),
     "h100-margin": (MARGIN_CHECK, MARGIN_CHECK_PREDICTIONS),
@@ -155,6 +177,8 @@ SETS = {
     "moe-offline": (MOE_OFFLINE_CHECK, MOE_OFFLINE_PREDICTIONS),
     "prefix": (PREFIX_CHECK, PREFIX_CHECK_PREDICTIONS),
     "prefix-holdout": (PREFIX_HOLDOUT, PREFIX_HOLDOUT_PREDICTIONS),
+    "burst": (BURST_CHECK, BURST_CHECK_PREDICTIONS),
+    "burst-holdout": (BURST_HOLDOUT, BURST_HOLDOUT_PREDICTIONS),
 }
 SERVE_SUITE = {"vllm": "serve", "sglang": "sglang-serve"}
 TEXT_SUITE = "serve-text"
@@ -169,7 +193,7 @@ def serve_prediction(t: ServeTarget, results: list[dict] | None = None) -> dict:
     cal, load_tested = engine_calibrations(results)[t.engine]
     fixed = WORKLOADS[t.workload]
     w = Workload.uniform(fixed.prompt_len, fixed.output_len, t.range_ratio, fixed.rps, fixed.ttft_slo_s, fixed.tpot_slo_s,
-                         prefix=t.prefix)
+                         prefix=t.prefix).with_burstiness(t.burstiness)
     configs = {c.key: c for c in candidate_configs(t.model, results) if c.engine == t.engine}
     c = configs[(t.gpu, t.quant, t.tp)]
     if t.prompts != "random" and t.engine != "vllm":
@@ -189,7 +213,8 @@ def serve_prediction(t: ServeTarget, results: list[dict] | None = None) -> dict:
         "curves": f"predicted from {c.source}" if c.predicted else c.source,
         # what one replica is run with (bench/runs.py serve parameters)
         "serve": {**serve, **({"range_ratio": t.range_ratio} if t.range_ratio else {}),
-                  **({"prefix": t.prefix} if t.prefix else {})},
+                  **({"prefix": t.prefix} if t.prefix else {}),
+                  **({"burstiness": t.burstiness} if t.burstiness != 1.0 else {})},
         "ttft_p50_s": q.ttft_p50_s,
         "ttft_p90_s": q.ttft_p90_s,
         "ttft_margin": rec.ttft_margin,
@@ -215,6 +240,12 @@ def serve_prediction(t: ServeTarget, results: list[dict] | None = None) -> dict:
         # What the planner would have recommended without the cache, for the cost comparison.
         plain = evaluate(c, w.with_prefix(0), cal(t.gpu), cal.overhead_s, cal.tpot(t.gpu))
         out["replicas_without_cache"] = plain.replicas if plain.feasible else None
+    if t.burstiness != 1.0:
+        # The same replica and load with Poisson arrivals, as a planner ignoring bursts sees it.
+        n = predict(c, w.with_burstiness(1.0).per_replica(rps), rec.max_num_seqs, cal.overhead_s)
+        out["poisson_baseline"] = {"ttft_p50_s": n.ttft_p50_s, "ttft_p90_s": n.ttft_p90_s, "tpot_s": n.busy.tpot_s}
+        plain = evaluate(c, w.with_burstiness(1.0), cal(t.gpu), cal.overhead_s, cal.tpot(t.gpu))
+        out["replicas_if_poisson"] = plain.replicas if plain.feasible else None
     if t.prompts != "random":
         out["suite"] = TEXT_SUITE
     if t.engine != "vllm":  # the step 5 files predate engines: no key means vLLM
@@ -268,8 +299,9 @@ def comparison_table(results: list[dict] | None = None, preds: dict | None = Non
     for p in preds.values():
         s = p["serve"]
         gpus = p["gpu"] if p["tp"] == 1 else f"{p['tp']}× {p['gpu']}"
+        burst = f", burstiness {s['burstiness']:g}" if s.get("burstiness", 1.0) != 1.0 else ""
         head = (
-            f"| {p['model']} | {p['workload']} ({p['replicas']} replica{'s' if p['replicas'] > 1 else ''}) "
+            f"| {p['model']} | {p['workload']}{burst} ({p['replicas']} replica{'s' if p['replicas'] > 1 else ''}) "
             f"| {gpus} {p['quant']}{' (SGLang)' if p.get('engine') == 'sglang' else ''} | {p['curves']} | {s['rps']:g}, {s['max_num_seqs']} "
         )
         safe = p["ttft_p90_s"] * p["ttft_margin"]
@@ -379,6 +411,62 @@ def prefix_table(results: list[dict] | None = None, preds: dict | None = None) -
             f"| {p['workload']}{' (lengths ±' + format(s['range_ratio'], 'g') + ')' if s.get('range_ratio') else ''} "
             f"| {s['prefix']} / {s['prompt']} | {p['gpu']} {p['quant']} | {p['replicas']} ({without}) "
             f"| {p['ttft_p90_s'] * 1e3:.0f} / {nocache} / {meas} | {p['tpot_s'] * 1e3:.1f} / {mtpot} | {hit} | {run} |"
+        )
+    return "\n".join(rows)
+
+
+def burst_refit_table(results: list[dict] | None = None) -> str:
+    """Runs 101-103 under the corrected burst model (fitted after seeing them): not a test."""
+    from .recommend import predict as _predict
+
+    results = load_results() if results is None else results
+    preds = load_predictions(BURST_CHECK_PREDICTIONS)
+    cal = engine_calibrations(results)["vllm"][0]
+    rows = ["| Run | p90 TTFT ms: frozen / corrected model / measured | p50 TTFT ms: frozen / corrected / measured |",
+            "|---|---|---|"]
+    for t in BURST_CHECK:
+        p = preds.get(t.key)
+        r = measured_run(results, p) if p else None
+        if r is None:
+            continue
+        s = p["serve"]
+        c = {c.key: c for c in candidate_configs(t.model, results) if c.engine == t.engine}[(t.gpu, t.quant, t.tp)]
+        w = Workload(s["prompt"], s["output"], s["rps"], 1e9, 1e9).with_burstiness(s["burstiness"])
+        q = _predict(c, w, s["max_num_seqs"], cal.overhead_s)
+        res = r["result"]["serve"]["result"]
+        rows.append(
+            f"| {r['id']} | {p['ttft_p90_s'] * 1e3:.0f} / {q.ttft_p90_s * 1e3:.0f} / {res['p90_ttft_ms']:.0f} "
+            f"| {p['ttft_p50_s'] * 1e3:.0f} / {q.ttft_p50_s * 1e3:.0f} / {res['median_ttft_ms']:.0f} |"
+        )
+    return "\n".join(rows)
+
+
+def burst_table(results: list[dict] | None = None, preds: dict | None = None) -> str:
+    """Bursty-arrival load tests: the burst-aware prediction, the Poisson one, measured."""
+    results = load_results() if results is None else results
+    preds = load_predictions(BURST_CHECK_PREDICTIONS) if preds is None else preds
+    if not preds:
+        return "_No frozen burst predictions yet._"
+    rows = [
+        "| Workload | Burstiness (gaps' CV²) | Replica | Replicas (if Poisson) "
+        "| p50 TTFT ms: bursty predicted / Poisson predicted / measured "
+        "| p90 TTFT ms: bursty predicted / Poisson predicted / measured | Run |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for p in preds.values():
+        s, b = p["serve"], p["poisson_baseline"]
+        r = measured_run(results, p)
+        m50 = m90 = "–"
+        run = "not run yet"
+        if r is not None:
+            res = r["result"]["serve"]["result"]
+            m50, m90 = f"{res['median_ttft_ms']:.0f}", f"{res['p90_ttft_ms']:.0f}"
+            run = f"[{r['id']}]({r['github_run_url']})"
+        rows.append(
+            f"| {p['workload']} | {s['burstiness']:g} ({1 / s['burstiness']:g}) | {p['gpu']} {p['quant']} "
+            f"| {p['replicas']} ({p.get('replicas_if_poisson') or 'none feasible'}) "
+            f"| {p['ttft_p50_s'] * 1e3:.0f} / {b['ttft_p50_s'] * 1e3:.0f} / {m50} "
+            f"| {p['ttft_p90_s'] * 1e3:.0f} / {b['ttft_p90_s'] * 1e3:.0f} / {m90} | {run} |"
         )
     return "\n".join(rows)
 

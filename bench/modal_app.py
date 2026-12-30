@@ -162,6 +162,7 @@ class Bench:
             "--max-num-seqs", str(serve["max_num_seqs"]), "--prompt", str(serve["prompt"]),
             "--output", str(serve["output"]), "--rps", str(serve["rps"]),
             "--range-ratio", str(serve.get("range_ratio", 0.0)), "--prefix-len", str(serve.get("prefix", 0)),
+            "--burstiness", str(serve.get("burstiness", 1.0)),
         ] + (["--prompts", "text"] if text else [])
         rc, log, result = self._run_child("bench.serve_bench", quant, revision, extra)
         if rc != 0:

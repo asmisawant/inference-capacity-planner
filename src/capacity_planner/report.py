@@ -174,6 +174,14 @@ SECTIONS = {
     "serve_prefix_holdout": lambda: serve_check.comparison_table(
         preds=serve_check.load_predictions(serve_check.PREFIX_HOLDOUT_PREDICTIONS)
     ),
+    "serve_burst_check": lambda: serve_check.comparison_table(
+        preds=serve_check.load_predictions(serve_check.BURST_CHECK_PREDICTIONS)
+    ),
+    "serve_burst_vs_poisson": lambda: serve_check.burst_table(),
+    "serve_burst_refit": lambda: serve_check.burst_refit_table(),
+    "serve_burst_holdout": lambda: serve_check.comparison_table(
+        preds=serve_check.load_predictions(serve_check.BURST_HOLDOUT_PREDICTIONS)
+    ),
     "serve_mixed_holdout": lambda: serve_check.mixed_table(
         preds=serve_check.load_predictions(serve_check.MIXED_HOLDOUT_PREDICTIONS)
     ),

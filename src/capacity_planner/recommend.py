@@ -68,6 +68,10 @@ class Workload:
     `prefix_len` > 0: every prompt starts with the same `prefix_len` tokens (a shared system
     prompt, say), counted in its length, and the engine caches them (prefix caching): see
     prefill_s.
+
+    `burstiness` is vLLM bench serve's: gaps between arrivals are gamma-distributed with
+    shape `burstiness` (1: Poisson; below 1, requests come in clumps). The gaps' squared
+    coefficient of variation is 1 / burstiness. See queue_prediction.
     """
 
     prompt_len: int
@@ -77,8 +81,11 @@ class Workload:
     tpot_slo_s: float
     lengths: Lengths = ()
     prefix_len: int = 0
+    burstiness: float = 1.0
 
     def __post_init__(self):
+        if not self.burstiness > 0:
+            raise ValueError("burstiness must be positive (1: Poisson arrivals)")
         if min(self.prompt_len, self.output_len) < 1 or self.rps <= 0:
             raise ValueError("prompt_len, output_len and rps must be positive")
         if self.ttft_slo_s <= 0 or self.tpot_slo_s <= 0:
@@ -94,6 +101,10 @@ class Workload:
     def with_prefix(self, prefix_len: int) -> "Workload":
         """The same traffic with every prompt's first `prefix_len` tokens shared (and cached)."""
         return dataclasses.replace(self, prefix_len=int(prefix_len))
+
+    def with_burstiness(self, burstiness: float) -> "Workload":
+        """The same traffic with gamma-distributed gaps between arrivals (1: Poisson)."""
+        return dataclasses.replace(self, burstiness=float(burstiness))
 
     # --- constructors for mixed lengths ------------------------------------------
     @classmethod
@@ -370,6 +381,25 @@ def prefill_s(c: MeasuredConfig, prompt_len: int, cached: int = 0) -> float:
     return c.ttft_s(lo)
 
 
+def wait_probability(rate: float, mu: float, burstiness: float = 1.0) -> float:
+    """GI/M/1 with gamma(shape k = burstiness) gaps between arrivals at `rate` and service
+    rate `mu`: the chance an arrival waits, sigma, the root in (0, 1) of
+    sigma = A*(mu (1 - sigma)), A*(s) = (1 + s / (k rate))^-k the gaps' Laplace transform.
+    A wait, given one, is exponential with rate mu (1 - sigma). Poisson (k = 1): sigma = rho."""
+    rho = rate / mu
+    if not 0 <= rho < 1:
+        raise ValueError("need 0 <= rho < 1")
+    if burstiness == 1.0 or rho == 0:
+        return rho
+    k = burstiness
+    f = lambda s: s - (1 + mu * (1 - s) / (k * rate)) ** -k  # noqa: E731  (< 0 below the root)
+    lo, hi = 0.0, 1.0 - 1e-12
+    for _ in range(100):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if f(mid) < 0 else (lo, mid)
+    return hi
+
+
 def prefill_times(c: MeasuredConfig, w: Workload) -> list[float]:
     """Idle-engine prefill time of each prompt length in the workload."""
     return [prefill_s(c, p, cached_tokens(c.engine, p, w.prefix_len)) for p, _, _ in w.samples]
@@ -479,25 +509,32 @@ def queue_prediction(
     halves the M/M/c wait); the prefill queue is M/G/1 (Pollaczek-Khinchine: mean wait
     rho E[X^2] / (2 E[X] (1 - rho)) given a wait). TTFT is each request's own prefill plus
     both waits, so its p90 is taken over the mixture of prompt lengths.
+
+    Bursty arrivals (w.burstiness < 1): each queue's chance of waiting and its wait rate come
+    from GI/M/1 with gamma gaps (wait_probability: sigma replaces rho, and the rate
+    mu (1 - rho) becomes mu (1 - sigma)), with the same service-variability factor as above.
+    The slot queue's Erlang C is scaled by sigma / rho, which is exact for one slot.
     """
     pf = prefill_times(c, w) if pf is None else pf
     busy = busy_point(c, w, slots, rps, pf, tpot_margin)
+    k = w.burstiness
     if w.fixed:
         service = busy.ttft_s + w.output_len * busy.tpot_s
         a = rps * service
         rho = rps * busy.ttft_s  # prefills share one GPU: M/D/1 with service = TTFT
         if a >= slots or rho >= 1:
             return None
-        acf = 2 / (1 + SERVICE_CV2)  # Allen-Cunneen: deterministic service halves the wait
+        acf = service_factor(1 / k, SERVICE_CV2)  # deterministic service: half the Poisson wait
+        sig_s, sig_p = wait_probability(rps, slots / service, k), wait_probability(rps, 1 / busy.ttft_s, k)
         return QueuePrediction(
             slots=slots,
             rps=rps,
             service_s=service,
             utilization=a / slots,
-            p_wait=erlang_c(slots, a),
-            slot_rate=acf * (slots / service - rps),
-            p_prefill=rho,
-            prefill_rate=acf * (1 / busy.ttft_s - rps),
+            p_wait=_slot_wait(slots, a, sig_s),
+            slot_rate=acf * slots / service * (1 - sig_s),
+            p_prefill=sig_p,
+            prefill_rate=acf / busy.ttft_s * (1 - sig_p),
             busy=busy,
             base_ttft_s=busy.ttft_s + busy.decode_step_s / 2 + overhead_s,
         )
@@ -512,20 +549,37 @@ def queue_prediction(
     if a >= slots or rho >= 1:
         return None
     cs2 = max(0.0, es2 / (es * es) - 1)
+    sig_s, sig_p = wait_probability(rps, slots / es, k), wait_probability(rps, 1 / ex, k)
     return QueuePrediction(
         slots=slots,
         rps=rps,
         service_s=es,
         utilization=a / slots,
-        p_wait=erlang_c(slots, a),
-        slot_rate=2 / (1 + cs2) * (slots / es - rps),
-        p_prefill=rho,
-        prefill_rate=2 * ex * (1 - rho) / ex2,
+        p_wait=_slot_wait(slots, a, sig_s),
+        slot_rate=service_factor(1 / k, cs2) * slots / es * (1 - sig_s),
+        p_prefill=sig_p,
+        prefill_rate=service_factor(1 / k, ex2 / (ex * ex) - 1) / ex * (1 - sig_p),
         busy=busy,
         base_ttft_s=ex + step / 2 + overhead_s,
         bases=tuple((xi + step / 2 + overhead_s, q) for xi, q in zip(x, qs)),
         service_cv2=cs2,
     )
+
+
+def service_factor(ca2: float, cs2: float) -> float:
+    """How much faster than exponential service a queue drains, given the arrival gaps' and
+    service times' squared coefficients of variation: the ratio of Kingman / Allen-Cunneen's
+    (ca2 + 1) to (ca2 + cs2), multiplying the GI/M wait rate. Poisson (ca2 = 1) and fixed
+    service (cs2 = 0) give 2, the old halving; bursty arrivals shrink it toward 1, as the
+    arrival clumps, not the service, then make most of the wait."""
+    return (ca2 + 1) / (ca2 + cs2)
+
+
+def _slot_wait(slots: int, a: float, sigma: float) -> float:
+    """Chance every slot is busy on arrival: Erlang C, scaled by GI/M/1's sigma / rho for
+    bursty arrivals (no change for Poisson, where sigma = rho)."""
+    rho = a / slots
+    return min(1.0, erlang_c(slots, a) * (sigma / rho if rho > 0 else 1.0))
 
 
 def busy_point(
@@ -601,7 +655,7 @@ def serve_runs(results: list[dict], configs: list[MeasuredConfig]) -> list[tuple
         if c is not None:
             s = r["serve"]
             w = Workload.uniform(s["prompt"], s["output"], s.get("range_ratio", 0.0), s["rps"], 1e9, 1e9,
-                                 prefix=s.get("prefix", 0))
+                                 prefix=s.get("prefix", 0)).with_burstiness(s.get("burstiness", 1.0))
             out.append((r, c, w))
     return out
 
@@ -829,6 +883,7 @@ def describe(w: Workload) -> str:
          f"prompts {w.mean_prompt:.0f} tokens on average (CV {w.cv('prompt'):.2f}), outputs "
          f"{w.mean_output:.0f} (CV {w.cv('output'):.2f}), ")
         + (f"the first {w.prefix_len} prompt tokens shared, " if w.prefix_len else "")
+        + (f"bursty arrivals (burstiness {w.burstiness:g}), " if w.burstiness != 1 else "")
         + f"{w.rps:g} requests/s, "
         f"TTFT ≤ {w.ttft_slo_s * 1e3:g} ms, TPOT ≤ {w.tpot_slo_s * 1e3:g} ms"
     )

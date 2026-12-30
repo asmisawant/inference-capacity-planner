@@ -207,3 +207,14 @@ def test_prefetch_downloads_each_repo_once():
     assert repos(matrix) == [
         "Qwen/Qwen3-30B-A3B-Instruct-2507", "Qwen/Qwen2.5-7B-Instruct-AWQ", "Qwen/Qwen2.5-7B-Instruct",
     ]
+
+
+def test_text_prompts_are_windows_of_the_pinned_text(monkeypatch):
+    import bench.vllm_bench as vb
+    from bench.runs import Run
+
+    monkeypatch.setattr(vb, "_text_ids", list(range(10_000)))
+    p = vb.random_prompt(512)["prompt_token_ids"]
+    assert len(p) == 512 and p == list(range(p[0], p[0] + 512))
+    assert len(vb.TINY_STORIES[2]) == 40  # pinned to a full revision sha
+    assert Run(id="x", gpu="H100", suite="vllm-text", model="Qwen3-30B-A3B-Instruct").timeout_min == 30

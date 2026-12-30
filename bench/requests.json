@@ -653,6 +653,20 @@
       "suite": "vllm",
       "quant": "bf16",
       "model": "Qwen3-30B-A3B-Instruct"
+    },
+    {
+      "id": "080-h100-vllm-text-qwen3moe30b-bf16",
+      "gpu": "H100",
+      "suite": "vllm-text",
+      "quant": "bf16",
+      "model": "Qwen3-30B-A3B-Instruct"
+    },
+    {
+      "id": "081-a100-80gb-vllm-text-olmoe7b-bf16",
+      "gpu": "A100-80GB",
+      "suite": "vllm-text",
+      "quant": "bf16",
+      "model": "OLMoE-1B-7B-Instruct"
     }
   ]
 }

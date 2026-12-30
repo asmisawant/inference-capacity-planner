@@ -192,3 +192,18 @@ def test_sglang_span_matches_vllm_range():
     s = length_stats({"input_lens": [100, 300], "output_lens": [10, 10]})
     assert s["prompt"] == {"mean": 200, "cv": 0.5, "min": 100, "max": 300}
     assert s["output"]["cv"] == 0
+
+
+def test_prefetch_downloads_each_repo_once():
+    from bench.prefetch import repos
+
+    matrix = [
+        {"suite": "micro", "quant": "bf16", "model": "Qwen2.5-7B-Instruct"},
+        {"suite": "vllm", "quant": "bf16", "model": "Qwen3-30B-A3B-Instruct"},
+        {"suite": "vllm", "quant": "fp8", "model": "Qwen3-30B-A3B-Instruct"},  # same weights
+        {"suite": "serve", "quant": "awq-int4", "model": "Qwen2.5-7B-Instruct"},
+        {"suite": "sglang", "quant": "bf16", "model": None},
+    ]
+    assert repos(matrix) == [
+        "Qwen/Qwen3-30B-A3B-Instruct-2507", "Qwen/Qwen2.5-7B-Instruct-AWQ", "Qwen/Qwen2.5-7B-Instruct",
+    ]

@@ -646,6 +646,13 @@
       "suite": "vllm",
       "quant": "bf16",
       "model": "OLMoE-1B-7B-Instruct"
+    },
+    {
+      "id": "079-h100-vllm-qwen3moe30b-bf16",
+      "gpu": "H100",
+      "suite": "vllm",
+      "quant": "bf16",
+      "model": "Qwen3-30B-A3B-Instruct"
     }
   ]
 }

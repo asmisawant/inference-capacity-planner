@@ -111,9 +111,9 @@ All predictions in those checks were committed before the GPU runs that tested t
 - **GPUs:** L4, A10G, A100 40/80 GB and H100, at Modal's on-demand prices (`capacity-planner gpus`).
 - **Engines:** vLLM 0.30.0 and SGLang 0.5.21, with prefix caching off.
 - **Models:** decoder-only transformers, dense or mixture-of-experts (Mixtral, Qwen-MoE,
-  OLMoE, Granite-MoE). MoE plans are vLLM-only and deliberately cautious: their speed
-  predictions are less accurate (see step 9 in [docs/benchmarks.md](docs/benchmarks.md)), so
-  they carry extra safety factors. DeepSeek-style latent attention, natively MXFP4 checkpoints
+  OLMoE, Granite-MoE). MoE plans are vLLM-only and use one GPU per replica: splitting an
+  MoE model across GPUs ran far slower than modelled (steps 9–10 in
+  [docs/benchmarks.md](docs/benchmarks.md)). DeepSeek-style latent attention, natively MXFP4 checkpoints
   (gpt-oss) and multimodal configs are refused, not guessed.
 - **Traffic:** random (Poisson) arrivals with fixed or mixed prompt and output lengths.
   Shared prompt prefixes (prefix caching) and bursty or time-varying load are not modelled yet.

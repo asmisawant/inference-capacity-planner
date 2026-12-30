@@ -313,6 +313,11 @@ def candidate_configs(model: str = DEFAULT_MODEL, results: list[dict] | None = N
             for tp in TRANSFER_TPS:
                 if (f.gpu, f.quant, tp) in have or (tp > 1 and GPUS[f.gpu].nvlink_gbs is None):
                     continue
+                # Tensor-parallel MoE replicas ran far slower than modelled (step 10, runs
+                # 093-094: 2x H100 decoded slower than the one-GPU prediction), so MoE models
+                # are planned on one GPU per replica until that is benchmarked and modelled.
+                if tp > 1 and spec.is_moe:
+                    continue
                 if f.quant == "awq-int4" and not awq_ok:
                     continue
                 c = transfer(Target(model, f.gpu, f.quant, tp, engine), results)

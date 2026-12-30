@@ -667,6 +667,27 @@
       "suite": "vllm-text",
       "quant": "bf16",
       "model": "OLMoE-1B-7B-Instruct"
+    },
+    {
+      "id": "082-h100-vllm-text-qwen3moe30b-fp8",
+      "gpu": "H100",
+      "suite": "vllm-text",
+      "quant": "fp8",
+      "model": "Qwen3-30B-A3B-Instruct"
+    },
+    {
+      "id": "083-a100-80gb-vllm-text-qwen3moe30b-bf16",
+      "gpu": "A100-80GB",
+      "suite": "vllm-text",
+      "quant": "bf16",
+      "model": "Qwen3-30B-A3B-Instruct"
+    },
+    {
+      "id": "084-l4-vllm-text-olmoe7b-bf16",
+      "gpu": "L4",
+      "suite": "vllm-text",
+      "quant": "bf16",
+      "model": "OLMoE-1B-7B-Instruct"
     }
   ]
 }

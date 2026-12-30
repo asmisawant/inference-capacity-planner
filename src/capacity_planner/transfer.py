@@ -24,7 +24,7 @@ import argparse
 import json
 import statistics
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import roofline as rf
@@ -91,6 +91,17 @@ class MoEFit:
     ttft_step_s: float
     decode_c_s: float
     runs: tuple[str, ...]
+    # Safety factors for planning (>= 1): the worst under-prediction when each run is predicted
+    # by a fit of the others (leave-one-out), max(measured / predicted). 1.0 until 3 runs.
+    ttft_margin: float = 1.0
+    decode_margin: float = 1.0
+
+    def ttft(self, pf, prompt_len: int) -> float:
+        jump = self.ttft_step_s if prompt_len > MOE_GRAPH_TOKENS else 0.0
+        return pf.memory_s + self.ttft_c1 * pf.compute_s + self.ttft_c0_s + jump
+
+    def decode(self, roof_s: float) -> float:
+        return roof_s + self.decode_c_s
 
 
 def _moe_points(results: list[dict]):
@@ -111,15 +122,28 @@ def _moe_points(results: list[dict]):
 
 
 def moe_fit(results: list[dict] | None = None) -> MoEFit | None:
+    results = load_results() if results is None else results
+    points = list(_moe_points(results))
+    fit = _moe_fit_points(points)
+    if fit is None or len(points) < 3:
+        return fit
+    worst = {"ttft": 1.0, "decode": 1.0}
+    for i, (r, tt, dec) in enumerate(points):
+        f = _moe_fit_points(points[:i] + points[i + 1:])
+        worst["ttft"] = max([worst["ttft"]] + [meas / f.ttft(pf, p) for p, meas, pf in tt])
+        worst["decode"] = max([worst["decode"]] + [meas / f.decode(d.time_s) for b, meas, d in dec])
+    return replace(fit, ttft_margin=worst["ttft"], decode_margin=worst["decode"])
+
+
+def _moe_fit_points(points) -> MoEFit | None:
     """Least squares over every real-text MoE run: TTFT minus roofline memory time against
     (1, roofline compute, [p > 512]); the decode constant is the median gap at batch <= 4,
     where routing touches the fewest experts and the uniform-routing roofline is tightest."""
-    results = load_results() if results is None else results
     X: list[list[float]] = []
     y: list[float] = []
     gaps: list[float] = []
     ids: list[str] = []
-    for r, tt, dec in _moe_points(results):
+    for r, tt, dec in points:
         ids.append(r["id"])
         for p, meas, pf in tt:
             X.append([1.0, pf.compute_s, 1.0 if p > MOE_GRAPH_TOKENS else 0.0])
@@ -193,14 +217,12 @@ class TransferredConfig:
 
     def ttft_s(self, prompt_len: int) -> float:
         if self.moe:
-            pf = rf.prefill(self.gpu, self.model, self.quant, prompt_len, 1, eff=self.eff, tp=self.tp)
-            jump = self.moe.ttft_step_s if prompt_len > MOE_GRAPH_TOKENS else 0.0
-            return pf.memory_s + self.moe.ttft_c1 * pf.compute_s + self.moe.ttft_c0_s + jump
+            return self.moe.ttft(rf.prefill(self.gpu, self.model, self.quant, prompt_len, 1, eff=self.eff, tp=self.tp), prompt_len)
         return self.fit.ttft_c0_s + self.fit.ttft_c1 * self.roofline_ttft_s(prompt_len)
 
     def decode_step_s(self, batch: int, context_len: int = DECODE_CONTEXT_LEN) -> float:
         if self.moe:
-            return self.roofline_step_s(batch, context_len) + self.moe.decode_c_s
+            return self.moe.decode(self.roofline_step_s(batch, context_len))
         return self.fit.decode_a * self.roofline_step_s(batch, context_len) + self.fit.decode_b_s * batch
 
     @property

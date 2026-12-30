@@ -820,6 +820,19 @@
         "rps": 25.0,
         "max_num_seqs": 256
       }
+    },
+    {
+      "id": "095-h100-serve-text-qwen3moe30b-fp8-offline",
+      "gpu": "H100",
+      "suite": "serve-text",
+      "quant": "fp8",
+      "model": "Qwen3-30B-A3B-Instruct",
+      "serve": {
+        "prompt": 512,
+        "output": 512,
+        "rps": 12.5,
+        "max_num_seqs": 256
+      }
     }
   ]
 }

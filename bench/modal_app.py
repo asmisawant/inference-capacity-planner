@@ -33,6 +33,9 @@ image = (
     .entrypoint([])  # the image's entrypoint starts `vllm serve`
     .run_commands('command -v python || ln -s "$(command -v python3)" /usr/local/bin/python')
     .env({"HF_HOME": HF_CACHE, "HF_XET_HIGH_PERFORMANCE": "1"})
+    # vllm bench serve's custom dataset (the serve-text suite) reads JSONL with pandas, which
+    # the image leaves out (it is in vLLM's optional "bench" extra).
+    .pip_install("pandas==2.2.3")
     # Keep non-Python files: the model registry and configs live in capacity_planner/data.
     .add_local_python_source("bench", "capacity_planner", ignore=["**/__pycache__/**"])
 )

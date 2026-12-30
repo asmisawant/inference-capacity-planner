@@ -16,6 +16,7 @@ GitHub Actions run that produced them; roofline numbers are ideal bounds.
 8. **Mixed prompt and output lengths**: model the spread of real traffic, load-test it, and add a TPOT safety margin (done).
 9. **Mixture-of-experts models**: model expert weights and reads, benchmark with real text, and fit and hold-out-test an MoE correction (done).
 10. **MoE plans under load**: load-test the recommender's MoE answers with real-text prompts, replace the offline MoE safety factors with the serve margins, and stop planning tensor-parallel MoE (done).
+11. **Shared prompt prefixes**: plan prefix caching for a prefix every request shares, and load-test it (in progress).
 
 
 ## Rule for numbers
@@ -1043,3 +1044,44 @@ Over 1 run, the median |error| is 20% for p50 TTFT, 16% for p90 TTFT and 6% for 
 175 requests in flight. p90 TTFT was 124 ms against 105 predicted (137 with the margin), and TPOT
 20.7 ms against 19.4, both far inside the targets. One GPU per MoE replica stays the plan. Run 095
 now feeds the serve calibration like the other one-GPU MoE runs; it raised no margin.
+
+## Shared prompt prefixes (step 11)
+
+Many apps send the same long system prompt with every request. With prefix caching on, the
+engine keeps that prefix's KV cache and reuses it, so each request only prefills its own tokens.
+
+**The model.**
+
+- **Prefill:** a request whose first `s` of `p` tokens are cached runs the linear layers and
+  writes KV for the `p − s` new tokens only, but their attention still covers all `p`, and the
+  cached KV is read (`roofline.prefill(..., cached=s)`). The measured TTFT curves have no cache
+  hits, so a hit is priced as the uncached prompt length whose roofline prefill takes as long.
+  That keeps the curve's fixed costs. vLLM caches whole 16-token blocks, so `s` is rounded down
+  to a multiple of 16.
+- **KV memory:** the shared prefix is held once per replica, not once per request.
+- **Decode:** unchanged. Every request still reads its whole context, prefix included, at each
+  step. If vLLM's kernels read the shared prefix once per batch, this is conservative.
+- The warm-up of each load test uses other prompts and another prefix (seed 1), so the measured
+  run starts with its prefix uncached, as a fresh replica would.
+
+**The check.** Three of the recommender's picks, with predictions frozen in
+`predictions/serve-prefix.json` before the runs (Qwen2.5-7B, random-token prompts behind a
+random shared prefix):
+
+<!-- BEGIN GENERATED: serve_prefix_check -->
+| Model | Workload | Replica | Curves | Load per replica (req/s, max_num_seqs) | TTFT ms p50: predicted / measured | TTFT ms p90: predicted / measured (error) | p90 × margin vs target | Margin covers measured p90 | TPOT ms: predicted / measured (target) | Targets met | Run |
+|---|---|---|---|---|---:|---:|---|---|---:|---|---|
+| Qwen2.5-7B-Instruct | Long-context interactive (1 replica) | H100 bf16 | 014-h100-vllm-bf16 | 20, 168 | 66 / – | 102 / – | 134 vs 300 | – | 14.3 / – (30) | – | not run yet |
+| Qwen2.5-7B-Instruct | Chat assistant (1 replica) | A10G awq-int4 | 019-a10g-vllm-awq-int4 | 5, 66 | 122 / – | 207 / – | 218 vs 500 | – | 24.4 / – (50) | – | not run yet |
+| Qwen2.5-7B-Instruct | Chat assistant (1 replica) | A100-40GB bf16 | 012-a100-40gb-vllm-bf16 | 5, 135 | 84 / – | 102 / – | 127 vs 500 | – | 15.8 / – (50) | – | not run yet |
+<!-- END GENERATED: serve_prefix_check -->
+
+What the cache saves, and how the planner would have done without it:
+
+<!-- BEGIN GENERATED: serve_prefix_savings -->
+| Workload | Shared prefix / prompt | Replica | Replicas with cache (without) | p90 TTFT ms: with cache predicted / without cache predicted / measured | TPOT ms: predicted / measured | Prefix cache hit rate (vLLM log) | Run |
+|---|---|---|---|---|---|---|---|
+| Long-context interactive | 1536 / 2048 | H100 bf16 | 1 (3) | 102 / overloaded / – | 14.3 / – | – | not run yet |
+| Chat assistant | 768 / 1024 | A10G awq-int4 | 1 (4) | 207 / overloaded / – | 24.4 / – | – | not run yet |
+| Chat assistant (lengths ±0.5) | 768 / 1024 | A100-40GB bf16 | 1 (1) | 102 / 225 / – | 15.8 / – | – | not run yet |
+<!-- END GENERATED: serve_prefix_savings -->

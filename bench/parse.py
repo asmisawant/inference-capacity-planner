@@ -14,6 +14,11 @@ _PATTERNS = {
 }
 
 
+# vllm/v1/metrics/loggers.py, the periodic stats line: "..., Prefix cache hit rate: %.1f%%"
+# (over recent requests). Logged only with prefix caching on.
+_HIT_RATE = r"Prefix cache hit rate: ([\d.]+)%"
+
+
 def parse_vllm_log(log: str) -> dict:
     out: dict = {}
     for key, pat in _PATTERNS.items():
@@ -21,4 +26,7 @@ def parse_vllm_log(log: str) -> dict:
         if m:
             val = m.group(1).replace(",", "")
             out[key] = int(val) if key.endswith("tokens") else float(val)
+    hits = [float(x) for x in re.findall(_HIT_RATE, log)]
+    if hits:
+        out["prefix_cache_hit_rate_pct"] = {"last": hits[-1], "max": max(hits), "samples": len(hits)}
     return out

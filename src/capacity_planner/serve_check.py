@@ -39,12 +39,14 @@ class ServeTarget:
     engine: str = "vllm"
     range_ratio: float = 0.0  # mixed lengths: uniform in [L (1 - r), L (1 + r)] around the workload's
     prompts: str = "random"  # "text": real-text prompts (the serve-text suite)
+    prefix: int = 0  # leading prompt tokens shared by every request, prefix caching on
 
     @property
     def key(self) -> str:
         base = f"{self.model}|{self.workload}|{self.gpu}|{self.quant}|tp{self.tp}"
         base = base if self.engine == "vllm" else f"{base}|{self.engine}"
         base = base if not self.range_ratio else f"{base}|mixed{self.range_ratio:g}"
+        base = base if not self.prefix else f"{base}|prefix{self.prefix}"
         return base if self.prompts == "random" else f"{base}|{self.prompts}"
 
 
@@ -122,6 +124,16 @@ MOE_OFFLINE_CHECK = (
 )
 MOE_OFFLINE_PREDICTIONS = PREDICTIONS_DIR / "serve-moe-offline.json"
 
+# Shared prompt prefixes (step 11): every prompt starts with the same tokens, served with
+# prefix caching on. The recommender's top pick for two workloads with a long shared prefix
+# (where the cache changes the answer), and one with mixed lengths on top.
+PREFIX_CHECK = (
+    ServeTarget("Qwen2.5-7B-Instruct", "Long-context interactive", "H100", "bf16", prefix=1536),
+    ServeTarget("Qwen2.5-7B-Instruct", "Chat assistant", "A10G", "awq-int4", prefix=768),
+    ServeTarget("Qwen2.5-7B-Instruct", "Chat assistant", "A100-40GB", "bf16", range_ratio=0.5, prefix=768),
+)
+PREFIX_CHECK_PREDICTIONS = PREDICTIONS_DIR / "serve-prefix.json"
+
 SETS = {
     "step5": (TARGETS, PREDICTIONS),
     "h100-margin": (MARGIN_CHECK, MARGIN_CHECK_PREDICTIONS),
@@ -131,6 +143,7 @@ SETS = {
     "moe": (MOE_CHECK, MOE_CHECK_PREDICTIONS),
     "moe-tp2": (MOE_TP2_CHECK, MOE_TP2_PREDICTIONS),
     "moe-offline": (MOE_OFFLINE_CHECK, MOE_OFFLINE_PREDICTIONS),
+    "prefix": (PREFIX_CHECK, PREFIX_CHECK_PREDICTIONS),
 }
 SERVE_SUITE = {"vllm": "serve", "sglang": "sglang-serve"}
 TEXT_SUITE = "serve-text"
@@ -144,7 +157,8 @@ def serve_prediction(t: ServeTarget, results: list[dict] | None = None) -> dict:
     results = load_results() if results is None else results
     cal, load_tested = engine_calibrations(results)[t.engine]
     fixed = WORKLOADS[t.workload]
-    w = Workload.uniform(fixed.prompt_len, fixed.output_len, t.range_ratio, fixed.rps, fixed.ttft_slo_s, fixed.tpot_slo_s)
+    w = Workload.uniform(fixed.prompt_len, fixed.output_len, t.range_ratio, fixed.rps, fixed.ttft_slo_s, fixed.tpot_slo_s,
+                         prefix=t.prefix)
     configs = {c.key: c for c in candidate_configs(t.model, results) if c.engine == t.engine}
     c = configs[(t.gpu, t.quant, t.tp)]
     if t.prompts != "random" and t.engine != "vllm":
@@ -163,7 +177,8 @@ def serve_prediction(t: ServeTarget, results: list[dict] | None = None) -> dict:
         "replicas": rec.replicas,
         "curves": f"predicted from {c.source}" if c.predicted else c.source,
         # what one replica is run with (bench/runs.py serve parameters)
-        "serve": serve if not t.range_ratio else {**serve, "range_ratio": t.range_ratio},
+        "serve": {**serve, **({"range_ratio": t.range_ratio} if t.range_ratio else {}),
+                  **({"prefix": t.prefix} if t.prefix else {})},
         "ttft_p50_s": q.ttft_p50_s,
         "ttft_p90_s": q.ttft_p90_s,
         "ttft_margin": rec.ttft_margin,
@@ -180,6 +195,15 @@ def serve_prediction(t: ServeTarget, results: list[dict] | None = None) -> dict:
         out["lengths"] = {"prompt_mean": w.mean_prompt, "prompt_cv": w.cv("prompt"),
                           "output_mean": w.mean_output, "output_cv": w.cv("output")}
         out["fixed_length_baseline"] = {"ttft_p50_s": b.ttft_p50_s, "ttft_p90_s": b.ttft_p90_s, "tpot_s": b.busy.tpot_s}
+    if t.prefix:
+        # The same replica and load as a planner without prefix caching sees them (None: it
+        # would call the replica overloaded).
+        n = predict(c, w.with_prefix(0).per_replica(rps), rec.max_num_seqs, cal.overhead_s)
+        out["no_cache_baseline"] = None if n is None else {
+            "ttft_p50_s": n.ttft_p50_s, "ttft_p90_s": n.ttft_p90_s, "tpot_s": n.busy.tpot_s}
+        # What the planner would have recommended without the cache, for the cost comparison.
+        plain = evaluate(c, w.with_prefix(0), cal(t.gpu), cal.overhead_s, cal.tpot(t.gpu))
+        out["replicas_without_cache"] = plain.replicas if plain.feasible else None
     if t.prompts != "random":
         out["suite"] = TEXT_SUITE
     if t.engine != "vllm":  # the step 5 files predate engines: no key means vLLM
@@ -313,6 +337,39 @@ def outcomes(results: list[dict] | None = None) -> list[dict]:
                 "covered": p["ttft_p90_s"] * p["ttft_margin"] >= m90,
             })
     return out
+
+
+def prefix_table(results: list[dict] | None = None, preds: dict | None = None) -> str:
+    """Shared-prefix load tests: what the run saved, the no-cache baseline, the cache hit rate."""
+    results = load_results() if results is None else results
+    preds = load_predictions(PREFIX_CHECK_PREDICTIONS) if preds is None else preds
+    if not preds:
+        return "_No frozen prefix predictions yet._"
+    rows = [
+        "| Workload | Shared prefix / prompt | Replica | Replicas with cache (without) "
+        "| p90 TTFT ms: with cache predicted / without cache predicted / measured "
+        "| TPOT ms: predicted / measured | Prefix cache hit rate (vLLM log) | Run |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for p in preds.values():
+        s = p["serve"]
+        base = p.get("no_cache_baseline")
+        nocache = "overloaded" if base is None else f"{base['ttft_p90_s'] * 1e3:.0f}"
+        without = p.get("replicas_without_cache") or "none feasible"
+        r = measured_run(results, p)
+        meas, mtpot, hit, run = "–", "–", "–", "not run yet"
+        if r is not None:
+            res = r["result"]["serve"]["result"]
+            meas, mtpot = f"{res['p90_ttft_ms']:.0f}", f"{res['median_tpot_ms']:.1f}"
+            h = r["result"]["serve"].get("log_summary", {}).get("prefix_cache_hit_rate_pct")
+            hit = f"{h['last']:.0f}% (max {h['max']:.0f}%)" if h else "not logged"
+            run = f"[{r['id']}]({r['github_run_url']})"
+        rows.append(
+            f"| {p['workload']}{' (lengths ±' + format(s['range_ratio'], 'g') + ')' if s.get('range_ratio') else ''} "
+            f"| {s['prefix']} / {s['prompt']} | {p['gpu']} {p['quant']} | {p['replicas']} ({without}) "
+            f"| {p['ttft_p90_s'] * 1e3:.0f} / {nocache} / {meas} | {p['tpot_s'] * 1e3:.1f} / {mtpot} | {hit} | {run} |"
+        )
+    return "\n".join(rows)
 
 
 def mixed_table(results: list[dict] | None = None, preds: dict | None = None) -> str:

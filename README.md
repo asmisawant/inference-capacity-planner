@@ -66,6 +66,10 @@ capacity-planner recommend --prompt 1024 --output 256 --prompt-cv 1.0 --output-c
     --rps 5 --ttft-ms 500 --tpot-ms 50
 capacity-planner recommend --lengths requests.csv --rps 5 --ttft-ms 500 --tpot-ms 50
 
+# Every prompt starts with the same 1,536-token system prompt: plan with prefix caching on
+capacity-planner recommend --prompt 2048 --output 256 --prefix-len 1536 \
+    --rps 20 --ttft-ms 300 --tpot-ms 30
+
 # Only some GPUs, engines or quantizations; JSON for scripts
 capacity-planner recommend --prompt 512 --output 512 --rps 50 --ttft-ms 5000 --tpot-ms 200 \
     --gpu H100 --engine sglang --quant fp8 --json
@@ -109,14 +113,17 @@ All predictions in those checks were committed before the GPU runs that tested t
 ## What it covers, and what it doesn't
 
 - **GPUs:** L4, A10G, A100 40/80 GB and H100, at Modal's on-demand prices (`capacity-planner gpus`).
-- **Engines:** vLLM 0.30.0 and SGLang 0.5.21, with prefix caching off.
+- **Engines:** vLLM 0.30.0 and SGLang 0.5.21. Prefix caching is planned on only for a
+  shared prefix you give (`--prefix-len`); its load tests so far are vLLM-only (step 11).
 - **Models:** decoder-only transformers, dense or mixture-of-experts (Mixtral, Qwen-MoE,
   OLMoE, Granite-MoE). MoE plans are vLLM-only and use one GPU per replica: splitting an
   MoE model across GPUs ran far slower than modelled (steps 9–10 in
   [docs/benchmarks.md](docs/benchmarks.md)). DeepSeek-style latent attention, natively MXFP4 checkpoints
   (gpt-oss) and multimodal configs are refused, not guessed.
 - **Traffic:** random (Poisson) arrivals with fixed or mixed prompt and output lengths.
-  Shared prompt prefixes (prefix caching) and bursty or time-varying load are not modelled yet.
+  A prompt prefix shared by every request is cached and held once (`--prefix-len`); partly
+  shared prefixes (several system prompts, multi-turn chat) and bursty or time-varying load
+  are not modelled yet.
 - **Quality:** FP8 and AWQ are treated as acceptable when cheaper. Check model quality
   for your task before using them.
 

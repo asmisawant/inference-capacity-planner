@@ -92,3 +92,48 @@ def test_recommendation_with_mixed_lengths(config):  # noqa: F811
     assert longer.extrapolated and not mixed.extrapolated
     beyond = rec.Workload.from_lengths(((30000, 4000, 1),), **W)  # past Qwen2.5-7B's 32,768 context
     assert "context" in rec.evaluate(config, beyond).reason
+
+
+# --- shared prompt prefixes (step 11) ---------------------------------------------------
+
+def test_prefill_with_a_cached_prefix():
+    from capacity_planner import roofline as rf
+    from capacity_planner.gpus import GPUS
+    from capacity_planner.models import load_model
+
+    g, m, q = GPUS["H100"], load_model("Qwen2.5-7B-Instruct"), rf.QUANTIZATIONS["bf16"]
+    full, hit = rf.prefill(g, m, q, 2048), rf.prefill(g, m, q, 2048, cached=1536)
+    assert rf.prefill(g, m, q, 2048, cached=0) == full
+    assert hit.time_s < full.time_s
+    # the new tokens attend over the whole prompt, so a hit costs more than a short prompt
+    assert hit.flops > rf.prefill(g, m, q, 512).flops
+    with pytest.raises(ValueError):
+        rf.prefill(g, m, q, 512, cached=512)
+
+
+def test_prefix_workload_and_cached_prefill():
+    from capacity_planner.recommend import EXAMPLES, Workload, cached_tokens, evaluate, prefill_s
+    from capacity_planner.transfer import candidate_configs
+
+    with pytest.raises(ValueError):
+        Workload(1024, 256, 5, 0.5, 0.05, prefix_len=1024)
+    w = Workload.uniform(1024, 256, 0.5, 5, 0.5, 0.05, prefix=768)
+    assert w.prefix_len == 768 and min(p for p, _, _ in w.samples) > 768
+    assert w.per_replica(1).prefix_len == 768
+    assert cached_tokens("vllm", 2048, 1540) == 1536 and cached_tokens("sglang", 2048, 1540) == 1540
+    c = next(c for c in candidate_configs("Qwen2.5-7B-Instruct") if c.key == ("H100", "bf16", 1) and c.engine == "vllm")
+    assert prefill_s(c, 2048, 0) == c.ttft_s(2048)
+    assert c.ttft_s(512) <= prefill_s(c, 2048, 1536) < c.ttft_s(2048)
+    long_ctx = dict(EXAMPLES)["Long-context interactive"]
+    plain, cached = evaluate(c, long_ctx), evaluate(c, long_ctx.with_prefix(1536))
+    assert cached.feasible and cached.prefix_caching and not plain.prefix_caching
+    assert cached.replicas <= plain.replicas and cached.max_num_seqs >= plain.max_num_seqs
+
+
+def test_prefix_cli(capsys):
+    from capacity_planner.cli import main
+
+    rc = main(["recommend", "--prompt", "2048", "--output", "256", "--prefix-len", "1536",
+               "--rps", "5", "--ttft-ms", "300", "--tpot-ms", "30", "--top", "1"])
+    out = capsys.readouterr().out
+    assert rc == 0 and "the first 1536 prompt tokens shared" in out and "enable_prefix_caching=True" in out

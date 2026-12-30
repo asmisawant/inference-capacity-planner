@@ -167,6 +167,10 @@ SECTIONS = {
     "serve_moe_offline_check": lambda: serve_check.comparison_table(
         preds=serve_check.load_predictions(serve_check.MOE_OFFLINE_PREDICTIONS)
     ),
+    "serve_prefix_check": lambda: serve_check.comparison_table(
+        preds=serve_check.load_predictions(serve_check.PREFIX_CHECK_PREDICTIONS)
+    ),
+    "serve_prefix_savings": lambda: serve_check.prefix_table(),
     "serve_mixed_holdout": lambda: serve_check.mixed_table(
         preds=serve_check.load_predictions(serve_check.MIXED_HOLDOUT_PREDICTIONS)
     ),

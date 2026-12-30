@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -75,8 +76,14 @@ class Run:
             ratio = self.serve.get("range_ratio", 0.0)  # lengths uniform in [L (1 - r), L (1 + r)]
             if not 0 <= ratio < 1:
                 raise ValueError(f"run {self.id}: range_ratio must be in [0, 1)")
-            if set(self.serve) - {"range_ratio"} != need or min(self.serve[k] for k in need) <= 0:
+            if set(self.serve) - {"range_ratio", "prefix"} != need or min(self.serve[k] for k in need) <= 0:
                 raise ValueError(f"run {self.id}: serve needs positive {sorted(need)}")
+            prefix = self.serve.get("prefix", 0)  # shared leading prompt tokens, prefix caching on
+            if prefix:
+                if not isinstance(prefix, int) or prefix < 0 or math.floor((self.serve["prompt"] - prefix) * (1 - ratio)) < 1:
+                    raise ValueError(f"run {self.id}: prefix must leave every prompt at least one token of its own")
+                if self.suite != "serve":
+                    raise ValueError(f"run {self.id}: shared prefixes are wired for the vLLM random-prompt serve suite only")
 
     @property
     def timeout_min(self) -> int:

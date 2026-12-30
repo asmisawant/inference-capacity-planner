@@ -218,3 +218,22 @@ def test_text_prompts_are_windows_of_the_pinned_text(monkeypatch):
     assert len(p) == 512 and p == list(range(p[0], p[0] + 512))
     assert len(vb.TINY_STORIES[2]) == 40  # pinned to a full revision sha
     assert Run(id="x", gpu="H100", suite="vllm-text", model="Qwen3-30B-A3B-Instruct").timeout_min == 30
+
+
+def test_serve_prefix_runs():
+    ok = runs.Run(id="p", gpu="H100", suite="serve", quant="bf16",
+                  serve={"prompt": 2048, "output": 256, "rps": 5, "max_num_seqs": 64, "prefix": 1536})
+    assert ok.serve["prefix"] == 1536
+    with pytest.raises(ValueError):  # no prompt tokens of its own at the low end of the spread
+        runs.Run(id="p", gpu="H100", suite="serve", quant="bf16",
+                 serve={"prompt": 1024, "output": 256, "rps": 5, "max_num_seqs": 64, "prefix": 1023, "range_ratio": 0.5})
+    with pytest.raises(ValueError):
+        runs.Run(id="p", gpu="H100", suite="sglang-serve", quant="bf16",
+                 serve={"prompt": 2048, "output": 256, "rps": 5, "max_num_seqs": 64, "prefix": 1536})
+
+
+def test_parse_prefix_cache_hit_rate():
+    log = ("Engine 000: Avg prompt throughput: 1.0 tokens/s, GPU KV cache usage: 3.0%, Prefix cache hit rate: 12.5%\n"
+           "Engine 000: Avg prompt throughput: 9.0 tokens/s, GPU KV cache usage: 9.0%, Prefix cache hit rate: 74.0%\n")
+    assert parse_vllm_log(log)["prefix_cache_hit_rate_pct"] == {"last": 74.0, "max": 74.0, "samples": 2}
+    assert "prefix_cache_hit_rate_pct" not in parse_vllm_log("GPU KV cache size: 1,000 tokens")

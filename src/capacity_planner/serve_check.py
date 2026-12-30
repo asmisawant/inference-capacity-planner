@@ -107,6 +107,14 @@ MOE_CHECK = (
 )
 MOE_CHECK_PREDICTIONS = PREDICTIONS_DIR / "serve-moe.json"
 
+# After step 10 dropped the offline MoE factors, the cheapest Qwen3-30B-A3B plans split each
+# replica over two H100s. No MoE model had run tensor-parallel: these check those picks.
+MOE_TP2_CHECK = (
+    ServeTarget("Qwen3-30B-A3B-Instruct", "Long-context interactive", "H100", "fp8", tp=2, prompts="text"),
+    ServeTarget("Qwen3-30B-A3B-Instruct", "Offline batch generation", "H100", "fp8", tp=2, prompts="text"),
+)
+MOE_TP2_PREDICTIONS = PREDICTIONS_DIR / "serve-moe-tp2.json"
+
 SETS = {
     "step5": (TARGETS, PREDICTIONS),
     "h100-margin": (MARGIN_CHECK, MARGIN_CHECK_PREDICTIONS),
@@ -114,6 +122,7 @@ SETS = {
     "mixed": (MIXED_CHECK, MIXED_CHECK_PREDICTIONS),
     "mixed-holdout": (MIXED_HOLDOUT, MIXED_HOLDOUT_PREDICTIONS),
     "moe": (MOE_CHECK, MOE_CHECK_PREDICTIONS),
+    "moe-tp2": (MOE_TP2_CHECK, MOE_TP2_PREDICTIONS),
 }
 SERVE_SUITE = {"vllm": "serve", "sglang": "sglang-serve"}
 TEXT_SUITE = "serve-text"

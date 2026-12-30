@@ -990,3 +990,16 @@ image now installs pandas, and 089–092 reran them with the same parameters ($1
   2 × 2-GPU H100 FP8 ($15.80/hr); long-context and offline OLMoE from $11.85 to $7.90/hr.
 - Not yet checked: those cheaper picks include 2-GPU (tensor-parallel) MoE replicas, and no MoE
   model has been benchmarked on more than one GPU.
+
+### Two-GPU MoE replicas
+
+The cheaper plans split each Qwen3-30B-A3B replica over two H100s (tensor parallel), a setup no
+MoE model had run. Predictions for the recommender's long-context and offline picks were frozen
+in `predictions/serve-moe-tp2.json` before the runs:
+
+<!-- BEGIN GENERATED: serve_moe_tp2_check -->
+| Model | Workload | Replica | Curves | Load per replica (req/s, max_num_seqs) | TTFT ms p50: predicted / measured | TTFT ms p90: predicted / measured (error) | p90 × margin vs target | Margin covers measured p90 | TPOT ms: predicted / measured (target) | Targets met | Run |
+|---|---|---|---|---|---:|---:|---|---|---:|---|---|
+| Qwen3-30B-A3B-Instruct | Long-context interactive (2 replicas) | 2× H100 fp8 | predicted from 017-h100-vllm-fp8 | 10, 103 | 82 / – | 134 / – | 176 vs 300 | – | 12.2 / – (30) | – | not run yet |
+| Qwen3-30B-A3B-Instruct | Offline batch generation (2 replicas) | 2× H100 fp8 | predicted from 017-h100-vllm-fp8 | 25, 256 | 58 / – | 78 / – | 102 vs 5000 | – | 11.5 / – (200) | – | not run yet |
+<!-- END GENERATED: serve_moe_tp2_check -->

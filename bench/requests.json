@@ -876,6 +876,34 @@
         "range_ratio": 0.5,
         "prefix": 768
       }
+    },
+    {
+      "id": "099-l4-serve-qwen7b-awq-chat-prefix-holdout",
+      "gpu": "L4",
+      "suite": "serve",
+      "quant": "awq-int4",
+      "model": "Qwen2.5-7B-Instruct",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 2.5,
+        "max_num_seqs": 43,
+        "prefix": 768
+      }
+    },
+    {
+      "id": "100-a10g-serve-qwen7b-awq-chat-prefix-holdout",
+      "gpu": "A10G",
+      "suite": "serve",
+      "quant": "awq-int4",
+      "model": "Qwen2.5-7B-Instruct",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 2.5,
+        "max_num_seqs": 58,
+        "prefix": 768
+      }
     }
   ]
 }

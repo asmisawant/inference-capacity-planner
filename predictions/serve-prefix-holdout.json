@@ -1,0 +1,78 @@
+{
+  "method": "capacity_planner.serve_check: recommender output for one replica at its share of the load",
+  "serving_overhead_s": 0.035046719278643564,
+  "predictions": {
+    "Qwen2.5-7B-Instruct|Chat assistant|L4|awq-int4|tp1|prefix768": {
+      "model": "Qwen2.5-7B-Instruct",
+      "gpu": "L4",
+      "quant": "awq-int4",
+      "tp": 1,
+      "workload": "Chat assistant",
+      "slo": {
+        "ttft_p90_s": 0.5,
+        "tpot_s": 0.05
+      },
+      "total_rps": 5,
+      "replicas": 2,
+      "curves": "018-l4-vllm-awq-int4",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 2.5,
+        "max_num_seqs": 43,
+        "prefix": 768
+      },
+      "ttft_p50_s": 0.15237925443228462,
+      "ttft_p90_s": 0.22044586919895848,
+      "ttft_margin": 1.3058841133361034,
+      "tpot_s": 0.03197380319223734,
+      "busy_batch": 21,
+      "tpot_margin": 1.010587433797094,
+      "with_tpot_margin": {
+        "ttft_p90_s": 0.22044752481761484,
+        "tpot_s": 0.03231232371677646,
+        "utilization": 0.4870084341438535
+      },
+      "no_cache_baseline": null,
+      "replicas_without_cache": 13
+    },
+    "Qwen2.5-7B-Instruct|Chat assistant|A10G|awq-int4|tp1|prefix768": {
+      "model": "Qwen2.5-7B-Instruct",
+      "gpu": "A10G",
+      "quant": "awq-int4",
+      "tp": 1,
+      "workload": "Chat assistant",
+      "slo": {
+        "ttft_p90_s": 0.5,
+        "tpot_s": 0.05
+      },
+      "total_rps": 5,
+      "replicas": 2,
+      "curves": "019-a10g-vllm-awq-int4",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 2.5,
+        "max_num_seqs": 58,
+        "prefix": 768
+      },
+      "ttft_p50_s": 0.11369247425675746,
+      "ttft_p90_s": 0.1400066331700133,
+      "ttft_margin": 1.0576332205042827,
+      "tpot_s": 0.014672668893190468,
+      "busy_batch": 10,
+      "tpot_margin": 1.1871218807681618,
+      "with_tpot_margin": {
+        "ttft_p90_s": 0.14095832549458673,
+        "tpot_s": 0.01841808130038073,
+        "utilization": 0.2063743745576401
+      },
+      "no_cache_baseline": {
+        "ttft_p50_s": 0.34570819171996314,
+        "ttft_p90_s": 0.8435738808753835,
+        "tpot_s": 0.036492426867653915
+      },
+      "replicas_without_cache": 4
+    }
+  }
+}

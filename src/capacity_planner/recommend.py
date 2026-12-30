@@ -612,6 +612,16 @@ def serve_runs(results: list[dict], configs: list[MeasuredConfig]) -> list[tuple
 KEPT_UP = 0.85
 
 
+def saturated(r: dict) -> bool:
+    """The replica fell behind with every slot full: by Little's law the mean number of
+    requests in the system (completed req/s x mean end-to-end latency) reached max_num_seqs,
+    so requests waited outside the slots for the whole run. Run 097 completed 90% of its
+    load (above KEPT_UP) this way, its queue growing to an 8 s p90 TTFT."""
+    res = r["result"]["serve"]["result"]
+    e2e = res.get("mean_e2el_ms") or res.get("mean_e2e_latency_ms")
+    return bool(e2e) and res["request_throughput"] * e2e / 1e3 >= r["serve"]["max_num_seqs"]
+
+
 def serve_calibration(
     results: list[dict] | None = None,
     configs: list[MeasuredConfig] | None = None,
@@ -639,12 +649,14 @@ def serve_calibration(
             continue
         runs.append((r, c, w))
     measured = lambda r, k: r["result"]["serve"]["result"][k] / 1e3  # noqa: E731
-    # 1. TPOT margins, from the raw predictions.
+    # 1. TPOT margins, from the raw predictions. A saturated replica ran every slot full, so its
+    # TPOT is compared with the prediction at max_num_seqs, not at the busy batch it never had.
     tpot_ratios = []
     for r, c, w in runs:
         q = predict(c, w, r["serve"]["max_num_seqs"])
         if q is not None:
-            tpot_ratios.append((r["id"], r["gpu"], measured(r, "median_tpot_ms") / q.busy.tpot_s))
+            at = operating_point(c, w, q.slots).tpot_s if saturated(r) else q.busy.tpot_s
+            tpot_ratios.append((r["id"], r["gpu"], measured(r, "median_tpot_ms") / at))
     tpot_by_gpu: dict[str, float] = {}
     for _, gpu, ratio in tpot_ratios:
         tpot_by_gpu[gpu] = max(tpot_by_gpu.get(gpu, 1.0), ratio)
@@ -655,7 +667,7 @@ def serve_calibration(
     for r, c, w in runs:
         res = r["result"]["serve"]["result"]
         q = predict(c, w, r["serve"]["max_num_seqs"])
-        if q is not None and res["request_throughput"] >= KEPT_UP * w.rps:
+        if q is not None and res["request_throughput"] >= KEPT_UP * w.rps and not saturated(r):
             preds.append((r, q))
     if not preds:
         return NO_CALIBRATION

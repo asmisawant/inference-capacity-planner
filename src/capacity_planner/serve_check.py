@@ -134,6 +134,16 @@ PREFIX_CHECK = (
 )
 PREFIX_CHECK_PREDICTIONS = PREDICTIONS_DIR / "serve-prefix.json"
 
+# Run 097 (A10G AWQ) fell behind with every slot full; the serve calibration now treats a
+# saturated run's TPOT at max_num_seqs (A10G TPOT margin x1.00 -> x1.19). Two checks it was not
+# fitted on: the recommender's new top pick for that workload (2 x L4 AWQ, a GPU and quant with
+# no serve run) and its A10G answer (2 replicas instead of 1).
+PREFIX_HOLDOUT = (
+    ServeTarget("Qwen2.5-7B-Instruct", "Chat assistant", "L4", "awq-int4", prefix=768),
+    ServeTarget("Qwen2.5-7B-Instruct", "Chat assistant", "A10G", "awq-int4", prefix=768),
+)
+PREFIX_HOLDOUT_PREDICTIONS = PREDICTIONS_DIR / "serve-prefix-holdout.json"
+
 SETS = {
     "step5": (TARGETS, PREDICTIONS),
     "h100-margin": (MARGIN_CHECK, MARGIN_CHECK_PREDICTIONS),
@@ -144,6 +154,7 @@ SETS = {
     "moe-tp2": (MOE_TP2_CHECK, MOE_TP2_PREDICTIONS),
     "moe-offline": (MOE_OFFLINE_CHECK, MOE_OFFLINE_PREDICTIONS),
     "prefix": (PREFIX_CHECK, PREFIX_CHECK_PREDICTIONS),
+    "prefix-holdout": (PREFIX_HOLDOUT, PREFIX_HOLDOUT_PREDICTIONS),
 }
 SERVE_SUITE = {"vllm": "serve", "sglang": "sglang-serve"}
 TEXT_SUITE = "serve-text"

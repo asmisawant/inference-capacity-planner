@@ -78,7 +78,7 @@ capacity-planner gpus     # GPU specs and prices
 
 <!-- BEGIN GENERATED: accuracy_summary -->
 - **Models it was never tuned on** (Granite-8B, Qwen-32B, including 2-GPU setups): over 9 benchmark runs and 118 measured points, the median error of the predicted time to first token is 5% and of the decode step 9%. The roofline alone, with GPU efficiencies from microbenchmarks, is off by 31% and 19%.
-- **Recommendations under real load**: 16 recommended setups were load-tested with `vllm serve` or SGLang's server after their predictions were committed. 13 met their p90 TTFT and TPOT targets; the misses (runs 045, 065, 070) led to fixes in the planner, described in the benchmark log. The predicted p90 TTFT, with its safety margin, was at or above the measured one in 9 of 16.
+- **Recommendations under real load**: 20 recommended setups were load-tested with `vllm serve` or SGLang's server after their predictions were committed. 17 met their p90 TTFT and TPOT targets; the misses (runs 045, 065, 070) led to fixes in the planner, described in the benchmark log. The predicted p90 TTFT, with its safety margin, was at or above the measured one in 13 of 20.
 <!-- END GENERATED: accuracy_summary -->
 
 All predictions in those checks were committed before the GPU runs that tested them. The

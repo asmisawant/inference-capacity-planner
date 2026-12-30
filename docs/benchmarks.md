@@ -106,7 +106,7 @@ GPU runs are launched by GitHub Actions (`.github/workflows/bench.yml`) on [Moda
 - **Results:** each run is committed as `results/<id>.json` together with the tables below, which the workflow regenerates.
 
 Spend so far: <!-- BEGIN GENERATED: bench_spend -->
-97 runs (77 succeeded), at most **$22.75** of GPU time (runner wall-clock × Modal GPU price × 1.1 for CPU/RAM).
+101 runs (81 succeeded), at most **$24.46** of GPU time (runner wall-clock × Modal GPU price × 1.1 for CPU/RAM).
 <!-- END GENERATED: bench_spend -->
 
 Configurations that did not run: **FP8 on A100-80GB** fails at vLLM 0.30.0 engine startup twice, in two different places: in torch.compile (run 016, `InductorError: auto_functionalized was not removed`) and, with the eager compile backend, in the CUTLASS FP8 GEMM (run 022, `cutlass_scaled_mm_sm80_epilogue`). The A100 has no FP8 tensor cores, so this is vLLM's weight-only FP8 path. Not retried.
@@ -956,8 +956,10 @@ per-GPU serve margin times the MoE factor.
 <!-- BEGIN GENERATED: serve_moe_check -->
 | Model | Workload | Replica | Curves | Load per replica (req/s, max_num_seqs) | TTFT ms p50: predicted / measured | TTFT ms p90: predicted / measured (error) | p90 × margin vs target | Margin covers measured p90 | TPOT ms: predicted / measured (target) | Targets met | Run |
 |---|---|---|---|---|---:|---:|---|---|---:|---|---|
-| Qwen3-30B-A3B-Instruct | Chat assistant (1 replica) | H100 fp8 | predicted from 017-h100-vllm-fp8 | 5, 91 | 96 / – | 125 / – | 326 vs 500 | – | 12.7 / – (50) | – | not run yet |
-| Qwen3-30B-A3B-Instruct | Long-context interactive (8 replicas) | H100 fp8 | predicted from 017-h100-vllm-fp8 | 2.5, 28 | 94 / – | 100 / – | 260 vs 300 | – | 6.0 / – (30) | – | not run yet |
-| OLMoE-1B-7B-Instruct | Chat assistant (1 replica) | A100-80GB bf16 | predicted from 013-a100-80gb-vllm-bf16 | 5, 95 | 99 / – | 132 / – | 282 vs 500 | – | 13.7 / – (50) | – | not run yet |
-| OLMoE-1B-7B-Instruct | Offline batch generation (5 replicas) | A100-80GB bf16 | predicted from 013-a100-80gb-vllm-bf16 | 10, 256 | 77 / – | 97 / – | 209 vs 5000 | – | 17.3 / – (200) | – | not run yet |
+| Qwen3-30B-A3B-Instruct | Chat assistant (1 replica) | H100 fp8 | predicted from 017-h100-vllm-fp8 | 5, 91 | 96 / 74 | 125 / 128 (-2%) | 326 vs 500 | yes | 12.7 / 10.4 (50) | yes | [089-h100-serve-text-qwen3moe30b-fp8-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52828511750) |
+| Qwen3-30B-A3B-Instruct | Long-context interactive (8 replicas) | H100 fp8 | predicted from 017-h100-vllm-fp8 | 2.5, 28 | 94 / 64 | 100 / 107 (-7%) | 260 vs 300 | yes | 6.0 / 7.0 (30) | yes | [090-h100-serve-text-qwen3moe30b-fp8-longctx](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52828511750) |
+| OLMoE-1B-7B-Instruct | Chat assistant (1 replica) | A100-80GB bf16 | predicted from 013-a100-80gb-vllm-bf16 | 5, 95 | 99 / 47 | 132 / 68 (+95%) | 282 vs 500 | yes | 13.7 / 9.5 (50) | yes | [091-a100-80gb-serve-text-olmoe7b-bf16-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52828511750) |
+| OLMoE-1B-7B-Instruct | Offline batch generation (5 replicas) | A100-80GB bf16 | predicted from 013-a100-80gb-vllm-bf16 | 10, 256 | 77 / 66 | 97 / 80 (+22%) | 209 vs 5000 | yes | 17.3 / 17.4 (200) | yes | [092-a100-80gb-serve-text-olmoe7b-bf16-offline](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52828511750) |
+
+Over 4 runs, the median |error| is 39% for p50 TTFT, 15% for p90 TTFT and 19% for TPOT.
 <!-- END GENERATED: serve_moe_check -->

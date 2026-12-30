@@ -158,6 +158,9 @@ SECTIONS = {
     "calibration_fits_sglang": lambda: calibration.fit_table(engine="sglang"),
     "sglang_calibration": lambda: engines.sglang_calibration_summary(),
     "serve_mixed_check": lambda: serve_check.mixed_table(),
+    "serve_moe_check": lambda: serve_check.comparison_table(
+        preds=serve_check.load_predictions(serve_check.MOE_CHECK_PREDICTIONS)
+    ),
     "serve_mixed_holdout": lambda: serve_check.mixed_table(
         preds=serve_check.load_predictions(serve_check.MIXED_HOLDOUT_PREDICTIONS)
     ),

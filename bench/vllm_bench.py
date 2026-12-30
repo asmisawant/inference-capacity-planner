@@ -66,12 +66,16 @@ TEXT_CHARS = 8_000_000  # ~2M tokens: room for distinct windows at every prompt 
 _text_ids: list[int] | None = None  # set in main() for --prompts text
 
 
-def load_text_ids(tokenizer) -> list[int]:
+def fetch_text() -> str:
+    """Path of the pinned TinyStories text in the HF cache (downloaded if missing)."""
     from huggingface_hub import hf_hub_download
 
     repo, name, rev = TINY_STORIES
-    path = hf_hub_download(repo, name, repo_type="dataset", revision=rev)
-    with open(path, encoding="utf-8") as f:
+    return hf_hub_download(repo, name, repo_type="dataset", revision=rev)
+
+
+def load_text_ids(tokenizer) -> list[int]:
+    with open(fetch_text(), encoding="utf-8") as f:
         text = f.read(TEXT_CHARS)
     return list(tokenizer.encode(text, add_special_tokens=False))
 

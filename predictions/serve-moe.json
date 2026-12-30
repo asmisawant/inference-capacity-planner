@@ -1,0 +1,178 @@
+{
+  "method": "capacity_planner.serve_check: recommender output for one replica at its share of the load",
+  "serving_overhead_s": 0.04203335810566863,
+  "predictions": {
+    "Qwen3-30B-A3B-Instruct|Chat assistant|H100|fp8|tp1|text": {
+      "model": "Qwen3-30B-A3B-Instruct",
+      "gpu": "H100",
+      "quant": "fp8",
+      "tp": 1,
+      "workload": "Chat assistant",
+      "slo": {
+        "ttft_p90_s": 0.5,
+        "tpot_s": 0.05
+      },
+      "total_rps": 5,
+      "replicas": 1,
+      "curves": "predicted from 017-h100-vllm-fp8",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 5.0,
+        "max_num_seqs": 91
+      },
+      "ttft_p50_s": 0.09609036019915822,
+      "ttft_p90_s": 0.125141408644776,
+      "ttft_margin": 2.604204943010001,
+      "tpot_s": 0.012730235494924374,
+      "busy_batch": 17,
+      "tpot_margin": 1.6469676863694234,
+      "with_tpot_margin": {
+        "ttft_p90_s": 0.13675733158494977,
+        "tpot_s": 0.034063419652154966,
+        "utilization": 0.482037008440168
+      },
+      "suite": "serve-text",
+      "moe_safety": {
+        "ttft": 2.0252743976270193,
+        "tpot": 1.3803020075462729,
+        "fit_runs": [
+          "080-h100-vllm-text-qwen3moe30b-bf16",
+          "081-a100-80gb-vllm-text-olmoe7b-bf16",
+          "082-h100-vllm-text-qwen3moe30b-fp8",
+          "083-a100-80gb-vllm-text-qwen3moe30b-bf16",
+          "084-l4-vllm-text-olmoe7b-bf16"
+        ]
+      }
+    },
+    "Qwen3-30B-A3B-Instruct|Long-context interactive|H100|fp8|tp1|text": {
+      "model": "Qwen3-30B-A3B-Instruct",
+      "gpu": "H100",
+      "quant": "fp8",
+      "tp": 1,
+      "workload": "Long-context interactive",
+      "slo": {
+        "ttft_p90_s": 0.3,
+        "tpot_s": 0.03
+      },
+      "total_rps": 20,
+      "replicas": 8,
+      "curves": "predicted from 017-h100-vllm-fp8",
+      "serve": {
+        "prompt": 2048,
+        "output": 256,
+        "rps": 2.5,
+        "max_num_seqs": 28
+      },
+      "ttft_p50_s": 0.09388927196971425,
+      "ttft_p90_s": 0.09968741958539559,
+      "ttft_margin": 2.604204943010001,
+      "tpot_s": 0.006021516760228705,
+      "busy_batch": 4,
+      "tpot_margin": 1.6469676863694234,
+      "with_tpot_margin": {
+        "ttft_p90_s": 0.10808074627949879,
+        "tpot_s": 0.018353792666335498,
+        "utilization": 0.42424203435076613
+      },
+      "suite": "serve-text",
+      "moe_safety": {
+        "ttft": 2.0252743976270193,
+        "tpot": 1.3803020075462729,
+        "fit_runs": [
+          "080-h100-vllm-text-qwen3moe30b-bf16",
+          "081-a100-80gb-vllm-text-olmoe7b-bf16",
+          "082-h100-vllm-text-qwen3moe30b-fp8",
+          "083-a100-80gb-vllm-text-qwen3moe30b-bf16",
+          "084-l4-vllm-text-olmoe7b-bf16"
+        ]
+      }
+    },
+    "OLMoE-1B-7B-Instruct|Chat assistant|A100-80GB|bf16|tp1|text": {
+      "model": "OLMoE-1B-7B-Instruct",
+      "gpu": "A100-80GB",
+      "quant": "bf16",
+      "tp": 1,
+      "workload": "Chat assistant",
+      "slo": {
+        "ttft_p90_s": 0.5,
+        "tpot_s": 0.05
+      },
+      "total_rps": 5,
+      "replicas": 1,
+      "curves": "predicted from 013-a100-80gb-vllm-bf16",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 5.0,
+        "max_num_seqs": 95
+      },
+      "ttft_p50_s": 0.09892494589313885,
+      "ttft_p90_s": 0.1317195319224326,
+      "ttft_margin": 2.144420513476734,
+      "tpot_s": 0.013654961245550472,
+      "busy_batch": 18,
+      "tpot_margin": 1.4952825127125038,
+      "with_tpot_margin": {
+        "ttft_p90_s": 0.13865536903737707,
+        "tpot_s": 0.028313778242466833,
+        "utilization": 0.38432009793690247
+      },
+      "suite": "serve-text",
+      "moe_safety": {
+        "ttft": 2.0252743976270193,
+        "tpot": 1.3803020075462729,
+        "fit_runs": [
+          "080-h100-vllm-text-qwen3moe30b-bf16",
+          "081-a100-80gb-vllm-text-olmoe7b-bf16",
+          "082-h100-vllm-text-qwen3moe30b-fp8",
+          "083-a100-80gb-vllm-text-qwen3moe30b-bf16",
+          "084-l4-vllm-text-olmoe7b-bf16"
+        ]
+      }
+    },
+    "OLMoE-1B-7B-Instruct|Offline batch generation|A100-80GB|bf16|tp1|text": {
+      "model": "OLMoE-1B-7B-Instruct",
+      "gpu": "A100-80GB",
+      "quant": "bf16",
+      "tp": 1,
+      "workload": "Offline batch generation",
+      "slo": {
+        "ttft_p90_s": 5.0,
+        "tpot_s": 0.2
+      },
+      "total_rps": 50,
+      "replicas": 5,
+      "curves": "predicted from 013-a100-80gb-vllm-bf16",
+      "serve": {
+        "prompt": 512,
+        "output": 512,
+        "rps": 10.0,
+        "max_num_seqs": 256
+      },
+      "ttft_p50_s": 0.07747230481855458,
+      "ttft_p90_s": 0.09735500378719207,
+      "ttft_margin": 2.144420513476734,
+      "tpot_s": 0.017279720951242264,
+      "busy_batch": 89,
+      "tpot_margin": 1.4952825127125038,
+      "with_tpot_margin": {
+        "ttft_p90_s": 0.12145148704656769,
+        "tpot_s": 0.04071273204757545,
+        "utilization": 0.8156158899259502
+      },
+      "suite": "serve-text",
+      "moe_safety": {
+        "ttft": 2.0252743976270193,
+        "tpot": 1.3803020075462729,
+        "fit_runs": [
+          "080-h100-vllm-text-qwen3moe30b-bf16",
+          "081-a100-80gb-vllm-text-olmoe7b-bf16",
+          "082-h100-vllm-text-qwen3moe30b-fp8",
+          "083-a100-80gb-vllm-text-qwen3moe30b-bf16",
+          "084-l4-vllm-text-olmoe7b-bf16"
+        ]
+      }
+    }
+  }
+}

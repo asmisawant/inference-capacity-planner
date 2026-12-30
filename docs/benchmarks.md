@@ -15,6 +15,7 @@ GitHub Actions run that produced them; roofline numbers are ideal bounds.
 7. **Usable as a tool**: any Hugging Face model, `pip install`, one CLI (done).
 8. **Mixed prompt and output lengths**: model the spread of real traffic, load-test it, and add a TPOT safety margin (done).
 9. **Mixture-of-experts models**: model expert weights and reads, benchmark with real text, and fit and hold-out-test an MoE correction (done).
+10. **MoE plans under load**: load-test the recommender's MoE answers with real-text prompts (in progress).
 
 
 ## Rule for numbers
@@ -942,3 +943,21 @@ the shared volume; concurrent downloads of one repository are the likely cause, 
 was not kept. It is in the ledger by hand at its worst case, 30 minutes of H100 time ($2.17).
 The workflow now downloads each model once before the GPU jobs, and the launcher stops itself
 before GitHub's timeout, so a stuck run still records what it cost.
+
+## MoE plans under load (step 10)
+
+Step 9 left MoE recommendations with large safety factors (×2.03 on TTFT, ×1.38 on TPOT) learned
+from offline runs only. This step load-tests the recommender's top single-GPU pick for four MoE
+workloads under `vllm serve`. Prompts are real text, from vLLM's own
+`create_txt_slices_dataset` cutting the pinned TinyStories text to each request's length.
+Predictions were frozen in `predictions/serve-moe.json` before the runs. The margin column is the
+per-GPU serve margin times the MoE factor.
+
+<!-- BEGIN GENERATED: serve_moe_check -->
+| Model | Workload | Replica | Curves | Load per replica (req/s, max_num_seqs) | TTFT ms p50: predicted / measured | TTFT ms p90: predicted / measured (error) | p90 × margin vs target | Margin covers measured p90 | TPOT ms: predicted / measured (target) | Targets met | Run |
+|---|---|---|---|---|---:|---:|---|---|---:|---|---|
+| Qwen3-30B-A3B-Instruct | Chat assistant (1 replica) | H100 fp8 | predicted from 017-h100-vllm-fp8 | 5, 91 | 96 / – | 125 / – | 326 vs 500 | – | 12.7 / – (50) | – | not run yet |
+| Qwen3-30B-A3B-Instruct | Long-context interactive (8 replicas) | H100 fp8 | predicted from 017-h100-vllm-fp8 | 2.5, 28 | 94 / – | 100 / – | 260 vs 300 | – | 6.0 / – (30) | – | not run yet |
+| OLMoE-1B-7B-Instruct | Chat assistant (1 replica) | A100-80GB bf16 | predicted from 013-a100-80gb-vllm-bf16 | 5, 95 | 99 / – | 132 / – | 282 vs 500 | – | 13.7 / – (50) | – | not run yet |
+| OLMoE-1B-7B-Instruct | Offline batch generation (5 replicas) | A100-80GB bf16 | predicted from 013-a100-80gb-vllm-bf16 | 10, 256 | 77 / – | 97 / – | 209 vs 5000 | – | 17.3 / – (200) | – | not run yet |
+<!-- END GENERATED: serve_moe_check -->

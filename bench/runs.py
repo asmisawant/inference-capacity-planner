@@ -29,11 +29,11 @@ LEDGER = RESULTS / "ledger.jsonl"
 
 # vllm-text: the vllm suite with prompts cut from real English text instead of random token
 # ids, so a mixture-of-experts router sees the input it was trained on (step 9).
-SUITES = ("micro", "vllm", "vllm-text", "serve", "sglang", "sglang-serve")
-SERVE_SUITES = ("serve", "sglang-serve")
+SUITES = ("micro", "vllm", "vllm-text", "serve", "serve-text", "sglang", "sglang-serve")
+SERVE_SUITES = ("serve", "serve-text", "sglang-serve")
 QUANTS = ("bf16", "fp8", "awq-int4")
 # Modal container timeout per suite. Also the worst-case billable time we budget for.
-TIMEOUT_MIN = {"micro": 15, "vllm": 30, "vllm-text": 30, "serve": 30, "sglang": 30, "sglang-serve": 30}
+TIMEOUT_MIN = {"micro": 15, "vllm": 30, "vllm-text": 30, "serve": 30, "serve-text": 30, "sglang": 30, "sglang-serve": 30}
 # Modal also bills CPU and RAM alongside the GPU; budget a margin for it.
 NON_GPU_MARGIN = 1.10
 

@@ -108,7 +108,7 @@ GPU runs are launched by GitHub Actions (`.github/workflows/bench.yml`) on [Moda
 - **Results:** each run is committed as `results/<id>.json` together with the tables below, which the workflow regenerates.
 
 Spend so far: <!-- BEGIN GENERATED: bench_spend -->
-112 runs (92 succeeded), at most **$29.68** of GPU time (runner wall-clock × Modal GPU price × 1.1 for CPU/RAM).
+114 runs (94 succeeded), at most **$30.34** of GPU time (runner wall-clock × Modal GPU price × 1.1 for CPU/RAM).
 <!-- END GENERATED: bench_spend -->
 
 Configurations that did not run: **FP8 on A100-80GB** fails at vLLM 0.30.0 engine startup twice, in two different places: in torch.compile (run 016, `InductorError: auto_functionalized was not removed`) and, with the eager compile backend, in the CUTLASS FP8 GEMM (run 022, `cutlass_scaled_mm_sm80_epilogue`). The A100 has no FP8 tensor cores, so this is vLLM's weight-only FP8 path. Not retried.
@@ -371,27 +371,27 @@ How the model got here, one serve run at a time:
 The overhead and margins the recommender uses, fitted on all serve runs of every model (including the step 5 load tests below):
 
 <!-- BEGIN GENERATED: ttft_margins -->
-Serving overhead: **36.6 ms** (median measured − predicted p50 TTFT over 31 serve runs).
+Serving overhead: **36.7 ms** (median measured − predicted p50 TTFT over 33 serve runs).
 
 | GPU | Measured / predicted p90 TTFT per serve run | Margin applied |
 |---|---|---:|
 | L4 | 023-l4-serve-fp8-chat ×1.13, 027-l4-serve-fp8-chat ×1.30, 031-l4-serve-fp8-short ×0.90, 099-l4-serve-qwen7b-awq-chat-prefix-holdout ×1.28 | ×1.30 |
 | A10G | 028-a10g-serve-awq-chat ×1.05, 100-a10g-serve-qwen7b-awq-chat-prefix-holdout ×1.17 | ×1.17 |
 | A100-40GB | 024-a100-40gb-serve-bf16-chat ×0.97, 041-a100-40gb-serve-granite8b-bf16-chat ×1.07, 068-a100-40gb-serve-qwen7b-bf16-chat-mixed ×1.07, 072-a100-40gb-serve-qwen7b-bf16-offline-mixed-holdout ×1.25, 098-a100-40gb-serve-qwen7b-bf16-chat-mixed-prefix ×0.74 | ×1.25 |
-| A100-80GB | 029-a100-80gb-serve-bf16-longctx ×1.05, 042-a100-80gb-serve-granite8b-bf16-chat ×1.08, 091-a100-80gb-serve-text-olmoe7b-bf16-chat ×0.54, 092-a100-80gb-serve-text-olmoe7b-bf16-offline ×0.87, 101-a100-80gb-serve-qwen7b-bf16-chat-burst ×1.17 | ×1.17 |
-| H100 | 025-h100-serve-bf16-longctx ×0.80, 026-h100-serve-bf16-offline ×0.72, 030-h100-serve-fp8-longout ×0.88, 043-h100-serve-granite8b-fp8-longctx ×0.82, 044-h100-serve-qwen32b-fp8-chat ×1.31, 045-h100x2-serve-qwen32b-fp8-longctx ×1.29, 046-h100-serve-qwen32b-fp8-longctx ×1.28, 069-h100-serve-qwen7b-bf16-longctx-mixed ×1.00, 073-h100-serve-qwen7b-bf16-offline-mixed-holdout ×0.66, 090-h100-serve-text-qwen3moe30b-fp8-longctx ×1.14, 089-h100-serve-text-qwen3moe30b-fp8-chat ×1.07, 095-h100-serve-text-qwen3moe30b-fp8-offline ×1.18, 096-h100-serve-qwen7b-bf16-longctx-prefix ×0.68, 102-h100-serve-qwen7b-fp8-longctx-burst ×0.95, 103-h100-serve-qwen7b-bf16-chat-burst10 ×0.82 | ×1.31 |
+| A100-80GB | 029-a100-80gb-serve-bf16-longctx ×1.05, 042-a100-80gb-serve-granite8b-bf16-chat ×1.08, 091-a100-80gb-serve-text-olmoe7b-bf16-chat ×0.53, 092-a100-80gb-serve-text-olmoe7b-bf16-offline ×0.86, 101-a100-80gb-serve-qwen7b-bf16-chat-burst ×1.17, 104-a100-80gb-serve-qwen7b-bf16-chat-burst-holdout ×1.02 | ×1.17 |
+| H100 | 025-h100-serve-bf16-longctx ×0.80, 026-h100-serve-bf16-offline ×0.72, 030-h100-serve-fp8-longout ×0.88, 043-h100-serve-granite8b-fp8-longctx ×0.82, 044-h100-serve-qwen32b-fp8-chat ×1.31, 045-h100x2-serve-qwen32b-fp8-longctx ×1.29, 046-h100-serve-qwen32b-fp8-longctx ×1.28, 069-h100-serve-qwen7b-bf16-longctx-mixed ×1.00, 073-h100-serve-qwen7b-bf16-offline-mixed-holdout ×0.66, 090-h100-serve-text-qwen3moe30b-fp8-longctx ×1.13, 089-h100-serve-text-qwen3moe30b-fp8-chat ×1.06, 095-h100-serve-text-qwen3moe30b-fp8-offline ×1.18, 096-h100-serve-qwen7b-bf16-longctx-prefix ×0.68, 102-h100-serve-qwen7b-fp8-longctx-burst ×0.95, 103-h100-serve-qwen7b-bf16-chat-burst10 ×0.82, 105-h100-serve-qwen7b-fp8-longctx-burst-holdout ×0.91 | ×1.31 |
 <!-- END GENERATED: ttft_margins -->
 
 **Hold-out check:** the calibration is refitted without runs 029–031, then used to predict them.
 
 <!-- BEGIN GENERATED: serve_holdout -->
-Fitted without these runs: overhead 31.3 ms; margins L4 ×1.32, H100 ×1.02, A100-40GB ×1.29, A10G ×1.21, A100-80GB ×1.18, others ×1.32.
+Fitted without these runs: overhead 36.6 ms; margins L4 ×1.30, H100 ×1.00, A100-40GB ×1.25, A10G ×1.17, A100-80GB ×1.17, others ×1.30.
 
 | Run | TTFT ms p50: predicted / measured | TTFT ms p90: predicted / measured (error) | p90 × margin vs measured | TPOT ms: predicted / measured |
 |---|---|---|---|---|
-| 030-h100-serve-fp8-longout | 60 / 54 | 86 / 81 (+7%) | 88 vs 81: covers | 9.6 / 9.5 |
-| 029-a100-80gb-serve-bf16-longctx | 176 / 179 | 276 / 297 (-7%) | 327 vs 297: covers | 14.9 / 14.5 |
-| 031-l4-serve-fp8-short | 197 / 208 | 389 / 355 (+10%) | 513 vs 355: covers | 57.6 / 51.8 |
+| 030-h100-serve-fp8-longout | 65 / 54 | 92 / 81 (+14%) | 92 vs 81: covers | 9.6 / 9.5 |
+| 029-a100-80gb-serve-bf16-longctx | 182 / 179 | 281 / 297 (-5%) | 330 vs 297: covers | 14.9 / 14.5 |
+| 031-l4-serve-fp8-short | 202 / 208 | 394 / 355 (+11%) | 513 vs 355: covers | 57.6 / 51.8 |
 <!-- END GENERATED: serve_holdout -->
 
 The cheapest $/hr wins; ties go to less quantization, then lower TPOT.
@@ -433,28 +433,30 @@ Each `serve` run starts `vllm serve` with the recommended `max_num_seqs` and dri
 <!-- BEGIN GENERATED: serve_validation -->
 | GPU | Quant | Load (prompt/output tokens, req/s) | max_num_seqs | TTFT ms p50: predicted / measured | TTFT ms p90: predicted / measured | TPOT ms p50: predicted / measured | Throughput req/s (achieved / offered) | Run |
 |---|---|---|---:|---|---|---|---|---|
-| L4 | fp8 | 1024/256, 1 | 15 | 305 / 342 | 3538 / 4003 | 47.6 / 48.1 | 0.93 / 1 | [023-l4-serve-fp8-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39226920677) |
-| H100 | bf16 | 2048/256, 10 | 98 | 99 / 85 | 200 / 163 | 16.1 / 13.3 | 9.84 / 10 | [025-h100-serve-bf16-longctx](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
-| A100-40GB | bf16 | 1024/256, 5 | 110 | 122 / 126 | 220 / 218 | 22.0 / 21.6 | 4.86 / 5 | [024-a100-40gb-serve-bf16-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
-| H100 | bf16 | 512/512, 25 | 256 | 70 / 69 | 125 / 93 | 17.3 / 14.7 | 24.08 / 25 | [026-h100-serve-bf16-offline](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
-| A10G | awq-int4 | 1024/256, 1.667 | 35 | 278 / 273 | 556 / 590 | 20.1 / 19.8 | 1.62 / 1.667 | [028-a10g-serve-awq-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
-| L4 | fp8 | 1024/256, 0.714 | 15 | 277 / 290 | 365 / 480 | 42.6 / 42.3 | 0.67 / 0.714 | [027-l4-serve-fp8-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
-| H100 | fp8 | 1024/512, 15 | 256 | 61 / 54 | 88 / 81 | 9.6 / 9.5 | 14.63 / 15 | [030-h100-serve-fp8-longout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39321416205) |
-| A100-80GB | bf16 | 2048/256, 2 | 48 | 178 / 179 | 277 / 297 | 14.9 / 14.5 | 1.95 / 2 | [029-a100-80gb-serve-bf16-longctx](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39321416205) |
-| L4 | fp8 | 512/128, 3 | 43 | 198 / 208 | 390 / 355 | 57.6 / 51.8 | 2.88 / 3 | [031-l4-serve-fp8-short](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39321416205) |
-| H100 | bf16 | 2048/256, 10 | 98 | 114 / 101 | 217 / 221 | 16.2 / 13.7 | 9.77 / 10 | [069-h100-serve-qwen7b-bf16-longctx-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
-| A100-40GB | bf16 | 1024/256, 5 | 109 | 141 / 145 | 240 / 262 | 22.1 / 22.7 | 4.80 / 5 | [068-a100-40gb-serve-qwen7b-bf16-chat-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
-| A100-40GB | bf16 | 512/512, 10 | 256 | 169 / 8092 | 669 / 24076 | 46.3 / 63.1 | 7.30 / 10 | [070-a100-40gb-serve-qwen7b-bf16-offline-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
-| H100 | bf16 | 512/512, 16.667 | 256 | 63 / 44 | 85 / 60 | 11.1 / 9.0 | 15.88 / 16.667 | [073-h100-serve-qwen7b-bf16-offline-mixed-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52632604508) |
-| A100-40GB | bf16 | 512/512, 7.143 | 256 | 109 / 140 | 172 / 220 | 25.0 / 28.5 | 6.44 / 7.143 | [072-a100-40gb-serve-qwen7b-bf16-offline-mixed-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52632604508) |
-| A10G | awq-int4 | 1024/256, 5 | 66 | 118 / 3138 | 202 / 8350 | 24.4 / 55.8 | 4.51 / 5 | [097-a10g-serve-qwen7b-awq-chat-prefix](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52837649383) |
-| H100 | bf16 | 2048/256, 20 | 168 | 62 / 54 | 98 / 69 | 14.3 / 9.9 | 19.69 / 20 | [096-h100-serve-qwen7b-bf16-longctx-prefix](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52837649383) |
-| A100-40GB | bf16 | 1024/256, 5 | 135 | 80 / 60 | 97 / 75 | 15.8 / 14.6 | 4.84 / 5 | [098-a100-40gb-serve-qwen7b-bf16-chat-mixed-prefix](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52837649383) |
-| A10G | awq-int4 | 1024/256, 2.5 | 58 | 111 / 105 | 137 / 165 | 14.7 / 15.1 | 2.44 / 2.5 | [100-a10g-serve-qwen7b-awq-chat-prefix-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52840378091) |
-| L4 | awq-int4 | 1024/256, 2.5 | 43 | 150 / 175 | 218 / 284 | 32.0 / 32.8 | 2.39 / 2.5 | [099-l4-serve-qwen7b-awq-chat-prefix-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52840378091) |
-| H100 | fp8 | 2048/256, 10 | 106 | 113 / 135 | 289 / 277 | 8.7 / 9.0 | 9.89 / 10 | [102-h100-serve-qwen7b-fp8-longctx-burst](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52853628618) |
-| A100-80GB | bf16 | 1024/256, 5 | 105 | 194 / 297 | 547 / 646 | 17.6 / 20.0 | 4.87 / 5 | [101-a100-80gb-serve-qwen7b-bf16-chat-burst](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52853628618) |
-| H100 | bf16 | 1024/256, 5 | 256 | 113 / 103 | 294 / 245 | 7.5 / 7.6 | 4.93 / 5 | [103-h100-serve-qwen7b-bf16-chat-burst10](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52853628618) |
+| L4 | fp8 | 1024/256, 1 | 15 | 307 / 342 | 3541 / 4003 | 47.6 / 48.1 | 0.93 / 1 | [023-l4-serve-fp8-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39226920677) |
+| H100 | bf16 | 2048/256, 10 | 98 | 102 / 85 | 202 / 163 | 16.1 / 13.3 | 9.84 / 10 | [025-h100-serve-bf16-longctx](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
+| A100-40GB | bf16 | 1024/256, 5 | 110 | 124 / 126 | 223 / 218 | 22.0 / 21.6 | 4.86 / 5 | [024-a100-40gb-serve-bf16-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
+| H100 | bf16 | 512/512, 25 | 256 | 73 / 69 | 128 / 93 | 17.3 / 14.7 | 24.08 / 25 | [026-h100-serve-bf16-offline](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
+| A10G | awq-int4 | 1024/256, 1.667 | 35 | 281 / 273 | 558 / 590 | 20.1 / 19.8 | 1.62 / 1.667 | [028-a10g-serve-awq-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
+| L4 | fp8 | 1024/256, 0.714 | 15 | 280 / 290 | 367 / 480 | 42.6 / 42.3 | 0.67 / 0.714 | [027-l4-serve-fp8-chat](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39228376358) |
+| H100 | fp8 | 1024/512, 15 | 256 | 64 / 54 | 90 / 81 | 9.6 / 9.5 | 14.63 / 15 | [030-h100-serve-fp8-longout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39321416205) |
+| A100-80GB | bf16 | 2048/256, 2 | 48 | 180 / 179 | 280 / 297 | 14.9 / 14.5 | 1.95 / 2 | [029-a100-80gb-serve-bf16-longctx](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39321416205) |
+| L4 | fp8 | 512/128, 3 | 43 | 200 / 208 | 393 / 355 | 57.6 / 51.8 | 2.88 / 3 | [031-l4-serve-fp8-short](https://github.com/asmisawant/inference-capacity-planner/actions/runs/39321416205) |
+| H100 | bf16 | 2048/256, 10 | 98 | 117 / 101 | 220 / 221 | 16.2 / 13.7 | 9.77 / 10 | [069-h100-serve-qwen7b-bf16-longctx-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
+| A100-40GB | bf16 | 1024/256, 5 | 109 | 143 / 145 | 243 / 262 | 22.1 / 22.7 | 4.80 / 5 | [068-a100-40gb-serve-qwen7b-bf16-chat-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
+| A100-40GB | bf16 | 512/512, 10 | 256 | 172 / 8092 | 672 / 24076 | 46.3 / 63.1 | 7.30 / 10 | [070-a100-40gb-serve-qwen7b-bf16-offline-mixed](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52629777352) |
+| H100 | bf16 | 512/512, 16.667 | 256 | 65 / 44 | 88 / 60 | 11.1 / 9.0 | 15.88 / 16.667 | [073-h100-serve-qwen7b-bf16-offline-mixed-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52632604508) |
+| A100-40GB | bf16 | 512/512, 7.143 | 256 | 111 / 140 | 174 / 220 | 25.0 / 28.5 | 6.44 / 7.143 | [072-a100-40gb-serve-qwen7b-bf16-offline-mixed-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52632604508) |
+| A10G | awq-int4 | 1024/256, 5 | 66 | 121 / 3138 | 205 / 8350 | 24.4 / 55.8 | 4.51 / 5 | [097-a10g-serve-qwen7b-awq-chat-prefix](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52837649383) |
+| H100 | bf16 | 2048/256, 20 | 168 | 64 / 54 | 101 / 69 | 14.3 / 9.9 | 19.69 / 20 | [096-h100-serve-qwen7b-bf16-longctx-prefix](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52837649383) |
+| A100-40GB | bf16 | 1024/256, 5 | 135 | 83 / 60 | 100 / 75 | 15.8 / 14.6 | 4.84 / 5 | [098-a100-40gb-serve-qwen7b-bf16-chat-mixed-prefix](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52837649383) |
+| A10G | awq-int4 | 1024/256, 2.5 | 58 | 114 / 105 | 140 / 165 | 14.7 / 15.1 | 2.44 / 2.5 | [100-a10g-serve-qwen7b-awq-chat-prefix-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52840378091) |
+| L4 | awq-int4 | 1024/256, 2.5 | 43 | 152 / 175 | 220 / 284 | 32.0 / 32.8 | 2.39 / 2.5 | [099-l4-serve-qwen7b-awq-chat-prefix-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52840378091) |
+| H100 | fp8 | 2048/256, 10 | 106 | 116 / 135 | 292 / 277 | 8.7 / 9.0 | 9.89 / 10 | [102-h100-serve-qwen7b-fp8-longctx-burst](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52853628618) |
+| A100-80GB | bf16 | 1024/256, 5 | 105 | 197 / 297 | 549 / 646 | 17.6 / 20.0 | 4.87 / 5 | [101-a100-80gb-serve-qwen7b-bf16-chat-burst](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52853628618) |
+| H100 | bf16 | 1024/256, 5 | 256 | 115 / 103 | 297 / 245 | 7.5 / 7.6 | 4.93 / 5 | [103-h100-serve-qwen7b-bf16-chat-burst10](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52853628618) |
+| H100 | fp8 | 2048/256, 6.667 | 106 | 93 / 108 | 223 / 204 | 6.5 / 6.8 | 6.59 / 6.667 | [105-h100-serve-qwen7b-fp8-longctx-burst-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52862991646) |
+| A100-80GB | bf16 | 1024/256, 2.5 | 99 | 136 / 190 | 367 / 377 | 13.0 / 14.2 | 2.43 / 2.5 | [104-a100-80gb-serve-qwen7b-bf16-chat-burst-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52862991646) |
 <!-- END GENERATED: serve_validation -->
 
 ## Predicting models we never benchmarked
@@ -535,7 +537,7 @@ Not feasible: L4 vLLM bf16 (misses SLO: TPOT 68.3 ms at batch 1).
 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| 2× H100 | vLLM | bf16 | 1 | 7.90 | 0.343 | 1.714 | 41 (89) | 273 (×1.31) | 31.4 (×1.19) | 319,280 | 039-h100x2-vllm-qwen32b-bf16 |
+| 2× H100 | vLLM | bf16 | 1 | 7.90 | 0.343 | 1.714 | 41 (89) | 274 (×1.31) | 31.4 (×1.19) | 319,280 | 039-h100x2-vllm-qwen32b-bf16 |
 | H100 | vLLM | fp8 | 2 | 7.90 | 0.343 | 1.714 | 17 (67) | 229 (×1.31) | 25.5 (×1.19) | 147,328 | 037-h100-vllm-qwen32b-fp8 |
 | 2× H100 | SGLang | bf16 | 1 | 7.90 | 0.343 | 1.714 | 39 (92) | 184 (×1.00) | 29.9 (×1.19) | 282,715 | predicted ² from 053-h100-sglang-bf16 |
 
@@ -1225,6 +1227,8 @@ p90 × margin just under the 300 ms target.
 <!-- BEGIN GENERATED: serve_burst_holdout -->
 | Model | Workload | Replica | Curves | Load per replica (req/s, max_num_seqs) | TTFT ms p50: predicted / measured | TTFT ms p90: predicted / measured (error) | p90 × margin vs target | Margin covers measured p90 | TPOT ms: predicted / measured (target) | Targets met | Run |
 |---|---|---|---|---|---:|---:|---|---|---:|---|---|
-| Qwen2.5-7B-Instruct | Chat assistant, burstiness 0.25 (2 replicas) | A100-80GB bf16 | 013-a100-80gb-vllm-bf16 | 2.5, 99 | 137 / – | 369 / – | 432 vs 500 | – | 13.0 / – (50) | – | not run yet |
-| Qwen2.5-7B-Instruct | Long-context interactive, burstiness 0.25 (3 replicas) | H100 fp8 | 017-h100-vllm-fp8 | 6.667, 106 | 95 / – | 225 / – | 295 vs 300 | – | 6.5 / – (30) | – | not run yet |
+| Qwen2.5-7B-Instruct | Chat assistant, burstiness 0.25 (2 replicas) | A100-80GB bf16 | 013-a100-80gb-vllm-bf16 | 2.5, 99 | 137 / 190 | 369 / 377 (-2%) | 432 vs 500 | yes | 13.0 / 14.2 (50) | yes | [104-a100-80gb-serve-qwen7b-bf16-chat-burst-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52862991646) |
+| Qwen2.5-7B-Instruct | Long-context interactive, burstiness 0.25 (3 replicas) | H100 fp8 | 017-h100-vllm-fp8 | 6.667, 106 | 95 / 108 | 225 / 204 (+10%) | 295 vs 300 | yes | 6.5 / 6.8 (30) | yes | [105-h100-serve-qwen7b-fp8-longctx-burst-holdout](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52862991646) |
+
+Over 2 runs, the median |error| is 20% for p50 TTFT, 6% for p90 TTFT and 7% for TPOT.
 <!-- END GENERATED: serve_burst_holdout -->

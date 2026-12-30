@@ -17,6 +17,7 @@ GitHub Actions run that produced them; roofline numbers are ideal bounds.
 9. **Mixture-of-experts models**: model expert weights and reads, benchmark with real text, and fit and hold-out-test an MoE correction (done).
 10. **MoE plans under load**: load-test the recommender's MoE answers with real-text prompts, replace the offline MoE safety factors with the serve margins, and stop planning tensor-parallel MoE (done).
 11. **Shared prompt prefixes**: plan prefix caching for a prefix every request shares, load-test it, and detect a saturated replica in the serve calibration (done).
+12. **Bursty arrivals**: plan for requests that come in clumps, and load-test it (in progress).
 
 
 ## Rule for numbers
@@ -1139,3 +1140,46 @@ prediction on both. p90 TTFT came in 15–22% above the raw prediction. The L4's
 just covered it (288 vs 284 ms). The A10G's (×1.06) didn't (148 vs 165 ms), though 165 ms is far
 inside the 500 ms target. With both runs in the calibration the A10G p90 margin becomes ×1.18 and
 the L4 TPOT margin ×1.02.
+
+## Bursty arrivals (step 12)
+
+Every load test so far sent requests at random (a Poisson stream). Real traffic often comes in
+clumps: a batch job fires, a page loads, users act together. `vllm bench serve --burstiness B`
+models that with gamma-distributed gaps between requests: the same mean rate, but the gaps'
+squared coefficient of variation is 1/B (B = 1 is Poisson; B = 0.25 gives gaps 4× as variable).
+
+**The model.** A clump of arrivals finds the prefill (and, at high load, every slot) busy more
+often than random arrivals would. For each of the two queues in front of a request:
+
+- **Chance of waiting:** the GI/M/1 result, σ, the root in (0, 1) of σ = A*(μ(1 − σ)), where
+  A*(s) = (1 + s/(Bλ))^−B is the gamma gaps' Laplace transform. Poisson gives σ = ρ, the old
+  model. At 40% load, B = 0.25 gives σ = 0.71.
+- **A wait, given one,** is exponential with rate μ(1 − σ), so it's longer, with the same factor
+  for service-time variability as before.
+- The slot queue's Erlang C is scaled by σ/ρ, which is exact for one slot.
+- Mean requests in flight, TPOT and the KV budget are unchanged. Bursts move the waits, not the
+  averages.
+
+For load that changes over the day (busy hours, quiet nights), plan at the peak rate: `--rps` is
+the rate to stay within targets at.
+
+**The check.** Three of the recommender's picks for bursty traffic, with predictions frozen in
+`predictions/serve-burst.json` before the runs (Qwen2.5-7B, random-token prompts). Each prediction
+also has the Poisson model's answer for the same replica and load, to show how much the bursts
+add:
+
+<!-- BEGIN GENERATED: serve_burst_check -->
+| Model | Workload | Replica | Curves | Load per replica (req/s, max_num_seqs) | TTFT ms p50: predicted / measured | TTFT ms p90: predicted / measured (error) | p90 × margin vs target | Margin covers measured p90 | TPOT ms: predicted / measured (target) | Targets met | Run |
+|---|---|---|---|---|---:|---:|---|---|---:|---|---|
+| Qwen2.5-7B-Instruct | Chat assistant, burstiness 0.25 (1 replica) | A100-80GB bf16 | 013-a100-80gb-vllm-bf16 | 5, 105 | 168 / – | 388 / – | 421 vs 500 | – | 17.6 / – (50) | – | not run yet |
+| Qwen2.5-7B-Instruct | Long-context interactive, burstiness 0.25 (2 replicas) | H100 fp8 | 017-h100-vllm-fp8 | 10, 106 | 101 / – | 211 / – | 279 vs 300 | – | 8.7 / – (30) | – | not run yet |
+| Qwen2.5-7B-Instruct | Chat assistant, burstiness 0.1 (1 replica) | H100 bf16 | 014-h100-vllm-bf16 | 5, 256 | 94 / – | 194 / – | 256 vs 500 | – | 7.5 / – (50) | – | not run yet |
+<!-- END GENERATED: serve_burst_check -->
+
+<!-- BEGIN GENERATED: serve_burst_vs_poisson -->
+| Workload | Burstiness (gaps' CV²) | Replica | Replicas (if Poisson) | p50 TTFT ms: bursty predicted / Poisson predicted / measured | p90 TTFT ms: bursty predicted / Poisson predicted / measured | Run |
+|---|---|---|---|---|---|---|
+| Chat assistant | 0.25 (4) | A100-80GB bf16 | 1 (1) | 168 / 120 / – | 388 / 210 / – | not run yet |
+| Long-context interactive | 0.25 (4) | H100 fp8 | 2 (2) | 101 / 77 / – | 211 / 122 / – | not run yet |
+| Chat assistant | 0.1 (10) | H100 bf16 | 1 (1) | 94 / 69 / – | 194 / 77 / – | not run yet |
+<!-- END GENERATED: serve_burst_vs_poisson -->

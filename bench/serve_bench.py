@@ -81,7 +81,8 @@ def text_dataset(model: str, prompt: int, output: int, num_prompts: int, range_r
 
 
 def bench(model: str, prompt: int, output: int, num_prompts: int, rps: float, out_dir: str, name: str,
-          range_ratio: float = 0.0, text: bool = False, prefix: int = 0, seed: int = 0) -> dict:
+          range_ratio: float = 0.0, text: bool = False, prefix: int = 0, seed: int = 0,
+          burstiness: float = 1.0) -> dict:
     """vLLM's load tool: lengths uniform in [L (1 - r), L (1 + r)] (0: fixed). With text,
     prompts are real text (text_dataset) instead of random token ids. With a prefix, every
     prompt is the same `prefix` random tokens followed by its own prompt - prefix (spread by r)."""
@@ -98,7 +99,7 @@ def bench(model: str, prompt: int, output: int, num_prompts: int, rps: float, ou
     cmd = [
         "vllm", "bench", "serve",
         "--backend", "vllm", "--model", model, "--port", str(PORT),
-        *data, "--num-prompts", str(num_prompts), "--request-rate", str(rps),
+        *data, "--num-prompts", str(num_prompts), "--request-rate", str(rps), "--burstiness", str(burstiness),
         "--ignore-eos", "--seed", str(seed), "--disable-tqdm",
         "--percentile-metrics", "ttft,tpot,itl,e2el", "--metric-percentiles", "50,90,99",
         "--save-result", "--save-detailed", "--result-dir", out_dir, "--result-filename", name,
@@ -155,6 +156,8 @@ def main() -> None:
     ap.add_argument("--rps", type=float, required=True)
     ap.add_argument("--range-ratio", type=float, default=0.0, help="lengths uniform in [L (1 - r), L (1 + r)]")
     ap.add_argument("--prompts", choices=("random", "text"), default="random", help="text: real-text prompts (vLLM only)")
+    ap.add_argument("--burstiness", type=float, default=1.0,
+                    help="gamma-distributed gaps between arrivals with this shape (1: Poisson; < 1: bursty)")
     ap.add_argument("--prefix-len", type=int, default=0,
                     help="leading prompt tokens shared by every request, with prefix caching on (vLLM, random prompts)")
     ap.add_argument("--duration-s", type=float, default=120, help="target length of the measured load")
@@ -169,10 +172,11 @@ def main() -> None:
             "--enable-prefix-caching" if args.prefix_len else "--no-enable-prefix-caching",
             "--seed", "0", "--tensor-parallel-size", str(args.tp),
         ]
-        load = functools.partial(bench, text=args.prompts == "text", prefix=args.prefix_len)
+        load = functools.partial(bench, text=args.prompts == "text", prefix=args.prefix_len,
+                                 burstiness=args.burstiness)
     else:
-        if args.prompts == "text" or args.prefix_len:
-            raise SystemExit("real-text prompts and shared prefixes are wired for vLLM only")  # same request settings as bench/sglang_bench.py; memory fraction is SGLang's default
+        if args.prompts == "text" or args.prefix_len or args.burstiness != 1.0:
+            raise SystemExit("real-text prompts, shared prefixes and bursty arrivals are wired for vLLM only")  # same request settings as bench/sglang_bench.py; memory fraction is SGLang's default
         serve = [
             sys.executable, "-m", "sglang.launch_server", "--model-path", model, "--port", str(PORT),
             "--context-length", str(MAX_MODEL_LEN), "--max-running-requests", str(args.max_num_seqs),
@@ -200,10 +204,11 @@ def main() -> None:
             "server": {"engine": args.engine, "cmd": serve[1:], "max_num_seqs": args.max_num_seqs},
             "load": {
                 "prompt_len": args.prompt, "output_len": args.output, "range_ratio": args.range_ratio,
-                "prefix_len": args.prefix_len,
+                "prefix_len": args.prefix_len, "burstiness": args.burstiness,
                 "prompts": args.prompts,
                 "request_rate": args.rps,
-                "num_prompts": num_prompts, "arrivals": "poisson",
+                "num_prompts": num_prompts,
+                "arrivals": "poisson" if args.burstiness == 1.0 else f"gamma gaps, shape {args.burstiness:g}",
             },
             "result": result,
         }

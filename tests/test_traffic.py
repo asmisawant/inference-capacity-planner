@@ -137,3 +137,48 @@ def test_prefix_cli(capsys):
                "--rps", "5", "--ttft-ms", "300", "--tpot-ms", "30", "--top", "1"])
     out = capsys.readouterr().out
     assert rc == 0 and "the first 1536 prompt tokens shared" in out and "enable_prefix_caching=True" in out
+
+
+# --- bursty arrivals (step 12) ---------------------------------------------------------
+
+def test_wait_probability_gamma_gaps():
+    from capacity_planner.recommend import wait_probability
+
+    assert wait_probability(0.4, 1.0) == 0.4  # Poisson: sigma = rho
+    assert abs(wait_probability(0.4, 1.0, 1.0 - 1e-9) - 0.4) < 1e-6
+    bursty, smooth = wait_probability(0.4, 1.0, 0.25), wait_probability(0.4, 1.0, 4.0)
+    assert smooth < 0.4 < bursty < 1
+    # sigma solves sigma = (1 + mu (1 - sigma) / (k lambda)) ** -k
+    assert abs(bursty - (1 + (1 - bursty) / (0.25 * 0.4)) ** -0.25) < 1e-9
+    with pytest.raises(ValueError):
+        wait_probability(1.0, 1.0, 0.5)
+
+
+def test_bursts_lengthen_ttft_not_tpot():
+    from capacity_planner.recommend import EXAMPLES, Workload, predict
+    from capacity_planner.transfer import candidate_configs
+
+    c = next(c for c in candidate_configs("Qwen2.5-7B-Instruct") if c.key == ("A100-80GB", "bf16", 1) and c.engine == "vllm")
+    w = dict(EXAMPLES)["Chat assistant"]
+    calm, bursty = predict(c, w, 105), predict(c, w.with_burstiness(0.25), 105)
+    assert bursty.ttft_p90_s > calm.ttft_p90_s and bursty.ttft_p50_s >= calm.ttft_p50_s
+    assert bursty.busy.tpot_s == calm.busy.tpot_s and bursty.busy.batch == calm.busy.batch
+    mixed = Workload.uniform(1024, 256, 0.5, 5, 0.5, 0.05)
+    assert predict(c, mixed.with_burstiness(0.25), 105).ttft_p90_s > predict(c, mixed, 105).ttft_p90_s
+    with pytest.raises(ValueError):
+        w.with_burstiness(0)
+
+
+def test_burst_cli_and_runs(capsys):
+    from bench import runs
+    from capacity_planner.cli import main
+
+    rc = main(["recommend", "--prompt", "1024", "--output", "256", "--burstiness", "0.25",
+               "--rps", "5", "--ttft-ms", "500", "--tpot-ms", "50", "--top", "1"])
+    assert rc == 0 and "bursty arrivals (burstiness 0.25)" in capsys.readouterr().out
+    r = runs.Run(id="b", gpu="H100", suite="serve", quant="bf16",
+                 serve={"prompt": 1024, "output": 256, "rps": 5, "max_num_seqs": 64, "burstiness": 0.25})
+    assert r.serve["burstiness"] == 0.25
+    with pytest.raises(ValueError):
+        runs.Run(id="b", gpu="H100", suite="sglang-serve", quant="bf16",
+                 serve={"prompt": 1024, "output": 256, "rps": 5, "max_num_seqs": 64, "burstiness": 0.25})

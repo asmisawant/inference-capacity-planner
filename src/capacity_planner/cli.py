@@ -100,12 +100,14 @@ def workload(a: argparse.Namespace) -> Workload:
     elif a.prompt is None or a.output is None:
         raise ValueError("give --prompt and --output (means, with an optional spread), or --lengths FILE")
     elif a.range_ratio:
-        return Workload.uniform(a.prompt, a.output, a.range_ratio, **slo, prefix=a.prefix_len)
+        w = Workload.uniform(a.prompt, a.output, a.range_ratio, **slo, prefix=a.prefix_len)
+        return w.with_burstiness(a.burstiness) if a.burstiness != 1.0 else w
     elif a.prompt_cv or a.output_cv:
         w = Workload.lognormal(a.prompt, a.prompt_cv, a.output, a.output_cv, **slo)
     else:
         w = Workload(a.prompt, a.output, **slo)
-    return w.with_prefix(a.prefix_len) if a.prefix_len else w
+    w = w.with_prefix(a.prefix_len) if a.prefix_len else w
+    return w.with_burstiness(a.burstiness) if a.burstiness != 1.0 else w
 
 
 def cmd_recommend(a: argparse.Namespace) -> int:
@@ -125,7 +127,7 @@ def cmd_recommend(a: argparse.Namespace) -> int:
                 "workload": {
                     "prompt_tokens_mean": round(w.mean_prompt, 1), "output_tokens_mean": round(w.mean_output, 1),
                     "prompt_tokens_cv": round(w.cv("prompt"), 3), "output_tokens_cv": round(w.cv("output"), 3),
-                    "shared_prefix_tokens": w.prefix_len,
+                    "shared_prefix_tokens": w.prefix_len, "burstiness": w.burstiness,
                     "requests_per_s": w.rps, "ttft_p90_target_ms": a.ttft_ms, "tpot_target_ms": a.tpot_ms,
                 },
                 "recommendations": [as_dict(r, w) for r in recs],
@@ -205,7 +207,11 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--prefix-len", type=int, default=0, metavar="N",
                    help="the first N prompt tokens are the same in every request (a shared system prompt), "
                    "served with prefix caching on")
-    r.add_argument("--rps", type=float, required=True, help="requests per second, all replicas together")
+    r.add_argument("--burstiness", type=float, default=1.0, metavar="B",
+                   help="requests arrive in clumps: gamma-distributed gaps with shape B (1: random/Poisson, "
+                   "0.25: gaps with 4x a Poisson stream's variance), as vllm bench serve's --burstiness")
+    r.add_argument("--rps", type=float, required=True,
+                   help="requests per second, all replicas together (plan for your peak rate)")
     r.add_argument("--ttft-ms", type=float, required=True, help="p90 time-to-first-token target")
     r.add_argument("--tpot-ms", type=float, required=True, help="time-per-output-token target")
     r.add_argument("--quant", action="append", choices=sorted(QUANT_PREFERENCE), help="allow only these")

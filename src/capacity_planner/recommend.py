@@ -36,7 +36,7 @@ from .models import DEFAULT_MODEL, registry
 from .validation import same_setup
 
 ENGINE_LABELS = {"vllm": "vLLM 0.30.0", "sglang": "SGLang 0.5.21"}
-SERVE_SUITES = {"serve": "vllm", "sglang-serve": "sglang"}  # load-test suite -> engine
+SERVE_SUITES = {"serve": "vllm", "serve-text": "vllm", "sglang-serve": "sglang"}  # load-test suite -> engine
 
 
 Lengths = tuple  # ((prompt tokens, output tokens, probability), ...)
@@ -635,12 +635,6 @@ def engine_calibrations(results: list[dict] | None = None) -> dict[str, tuple[Se
     return out
 
 
-def _moe(c, which: str) -> float:
-    """Extra safety factor for a mixture-of-experts transfer (transfer.MoEFit)."""
-    moe = getattr(c, "moe", None)
-    return getattr(moe, f"{which}_margin") if moe else 1.0
-
-
 def recommend(
     w: Workload,
     quants: set[str] | None = None,
@@ -665,8 +659,7 @@ def recommend(
             continue
         ecal, tested = (cals, True) if isinstance(cals, ServeCalibration) else cals[c.engine]
         recs.append(replace(
-            evaluate(c, w, ecal(c.gpu.name) * _moe(c, "ttft"), ecal.overhead_s, ecal.tpot(c.gpu.name) * _moe(c, "decode")),
-            load_tested=tested
+            evaluate(c, w, ecal(c.gpu.name), ecal.overhead_s, ecal.tpot(c.gpu.name)), load_tested=tested
         ))
 
     def key(r: Recommendation):

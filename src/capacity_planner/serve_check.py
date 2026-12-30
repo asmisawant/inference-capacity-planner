@@ -20,7 +20,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .recommend import EXAMPLES, Workload, _moe, engine_calibrations, evaluate, predict
+from .recommend import EXAMPLES, Workload, engine_calibrations, evaluate, predict
 from .transfer import candidate_configs
 from .validation import load_results
 
@@ -132,7 +132,7 @@ def serve_prediction(t: ServeTarget, results: list[dict] | None = None) -> dict:
     c = configs[(t.gpu, t.quant, t.tp)]
     if t.prompts != "random" and t.engine != "vllm":
         raise ValueError(f"{t.key}: real-text serve runs are vLLM only")
-    rec = evaluate(c, w, cal(t.gpu) * _moe(c, "ttft"), cal.overhead_s, cal.tpot(t.gpu) * _moe(c, "decode"))
+    rec = evaluate(c, w, cal(t.gpu), cal.overhead_s, cal.tpot(t.gpu))
     if not rec.feasible:
         raise ValueError(f"{t.key}: recommender finds it infeasible ({rec.reason})")
     rps = round(w.rps / rec.replicas, 3)
@@ -165,8 +165,6 @@ def serve_prediction(t: ServeTarget, results: list[dict] | None = None) -> dict:
         out["fixed_length_baseline"] = {"ttft_p50_s": b.ttft_p50_s, "ttft_p90_s": b.ttft_p90_s, "tpot_s": b.busy.tpot_s}
     if t.prompts != "random":
         out["suite"] = TEXT_SUITE
-    if getattr(c, "moe", None):
-        out["moe_safety"] = {"ttft": c.moe.ttft_margin, "tpot": c.moe.decode_margin, "fit_runs": list(c.moe.runs)}
     if t.engine != "vllm":  # the step 5 files predate engines: no key means vLLM
         out["engine"] = t.engine
         out["calibration"] = "own serve runs" if load_tested else "borrowed from vLLM (no serve runs on this engine)"

@@ -91,8 +91,10 @@ class MoEFit:
     ttft_step_s: float
     decode_c_s: float
     runs: tuple[str, ...]
-    # Safety factors for planning (>= 1): the worst under-prediction when each run is predicted
-    # by a fit of the others (leave-one-out), max(measured / predicted). 1.0 until 3 runs.
+    # The worst under-prediction when each run is predicted by a fit of the others
+    # (leave-one-out), max(measured / predicted), >= 1; 1.0 until 3 runs. Step 9 planned MoE
+    # with these as extra safety factors; step 10's load tests showed the per-GPU serve
+    # margins cover MoE plans, so they are reported, not applied.
     ttft_margin: float = 1.0
     decode_margin: float = 1.0
 

@@ -107,8 +107,8 @@ class Bench:
             info = micro.gpu_info()  # nvidia-smi only, no CUDA context
             if suite == "micro":
                 out = {"gpu_info": info, "micro": micro.run()}
-            elif suite == "vllm":
-                out = {"gpu_info": info, "vllm": self._vllm(quant, revision)}
+            elif suite in ("vllm", "vllm-text"):
+                out = {"gpu_info": info, suite: self._vllm(quant, revision, text=suite == "vllm-text")}
             elif suite == "serve":
                 out = {"gpu_info": info, "serve": self._serve(quant, revision, serve)}
             else:
@@ -117,7 +117,7 @@ class Bench:
         except Exception as e:
             return {"remote_error": f"{type(e).__name__}: {e}", "traceback": traceback.format_exc()}
 
-    def _vllm(self, quant: str, revision: str | None) -> dict:
+    def _vllm(self, quant: str, revision: str | None, text: bool = False) -> dict:
         """Run bench.vllm_bench in a child process, streaming and keeping its logs.
 
         If engine startup dies in torch.compile's Inductor backend (vLLM 0.30.0 does this
@@ -127,6 +127,14 @@ class Bench:
         """
         from bench.parse import parse_vllm_log
 
+        self._prompt_args = ["--prompts", "text"] if text else []
+        if text:  # the child runs with HF_HUB_OFFLINE=1, so fetch the pinned text here
+            from huggingface_hub import hf_hub_download
+
+            from bench.vllm_bench import TINY_STORIES
+
+            repo, name, rev = TINY_STORIES
+            hf_hub_download(repo, name, repo_type="dataset", revision=rev)
         rc, log, result = self._vllm_once(quant, revision, compile_backend=None)
         fallback = None
         if rc != 0 and "InductorError" in log:
@@ -157,7 +165,7 @@ class Bench:
         return result
 
     def _vllm_once(self, quant: str, revision: str | None, compile_backend: str | None):
-        extra = ["--compile-backend", compile_backend] if compile_backend else []
+        extra = (["--compile-backend", compile_backend] if compile_backend else []) + self._prompt_args
         return self._run_child("bench.vllm_bench", quant, revision, extra)
 
     def _run_child(self, module: str, quant: str, revision: str | None, extra: list[str]):

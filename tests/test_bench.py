@@ -192,3 +192,29 @@ def test_sglang_span_matches_vllm_range():
     s = length_stats({"input_lens": [100, 300], "output_lens": [10, 10]})
     assert s["prompt"] == {"mean": 200, "cv": 0.5, "min": 100, "max": 300}
     assert s["output"]["cv"] == 0
+
+
+def test_prefetch_downloads_each_repo_once():
+    from bench.prefetch import repos
+
+    matrix = [
+        {"suite": "micro", "quant": "bf16", "model": "Qwen2.5-7B-Instruct"},
+        {"suite": "vllm", "quant": "bf16", "model": "Qwen3-30B-A3B-Instruct"},
+        {"suite": "vllm", "quant": "fp8", "model": "Qwen3-30B-A3B-Instruct"},  # same weights
+        {"suite": "serve", "quant": "awq-int4", "model": "Qwen2.5-7B-Instruct"},
+        {"suite": "sglang", "quant": "bf16", "model": None},
+    ]
+    assert repos(matrix) == [
+        "Qwen/Qwen3-30B-A3B-Instruct-2507", "Qwen/Qwen2.5-7B-Instruct-AWQ", "Qwen/Qwen2.5-7B-Instruct",
+    ]
+
+
+def test_text_prompts_are_windows_of_the_pinned_text(monkeypatch):
+    import bench.vllm_bench as vb
+    from bench.runs import Run
+
+    monkeypatch.setattr(vb, "_text_ids", list(range(10_000)))
+    p = vb.random_prompt(512)["prompt_token_ids"]
+    assert len(p) == 512 and p == list(range(p[0], p[0] + 512))
+    assert len(vb.TINY_STORIES[2]) == 40  # pinned to a full revision sha
+    assert Run(id="x", gpu="H100", suite="vllm-text", model="Qwen3-30B-A3B-Instruct").timeout_min == 30

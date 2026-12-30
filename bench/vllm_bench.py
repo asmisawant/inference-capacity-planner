@@ -12,7 +12,9 @@ TPOT under load includes steps shared with other requests' prefill. The clean
 per-step decode time comes from two runs with different output lengths:
     decode_step = (span_long - span_short) / (long - short)
 where span = first request queued -> last token. Prompts are random token ids and prefix caching is off, so nothing is cached
-between requests.
+between requests. With --prompts text, prompts are instead windows at random offsets into
+real English text (TINY_STORIES, pinned): a mixture-of-experts router spreads real text over
+its experts the way it was trained to, and random ids may not.
 """
 
 from __future__ import annotations
@@ -58,7 +60,30 @@ _rng = random.Random(0)
 _vocab = 150_000  # set from the model config in main()
 
 
+# TinyStories validation split (CDLA-Sharing-1.0), pinned to a dataset revision.
+TINY_STORIES = ("roneneldan/TinyStories", "TinyStories-valid.txt", "f54c09fd23315a6f9c86f9dc80f725de7d8f9c64")
+TEXT_CHARS = 8_000_000  # ~2M tokens: room for distinct windows at every prompt length
+_text_ids: list[int] | None = None  # set in main() for --prompts text
+
+
+def load_text_ids(tokenizer) -> list[int]:
+    from huggingface_hub import hf_hub_download
+
+    repo, name, rev = TINY_STORIES
+    path = hf_hub_download(repo, name, repo_type="dataset", revision=rev)
+    with open(path, encoding="utf-8") as f:
+        text = f.read(TEXT_CHARS)
+    return list(tokenizer.encode(text, add_special_tokens=False))
+
+
+def text_prompt(n: int) -> dict:
+    start = _rng.randrange(0, len(_text_ids) - n)
+    return {"prompt_token_ids": _text_ids[start:start + n]}
+
+
 def random_prompt(n: int) -> dict:
+    if _text_ids is not None:
+        return text_prompt(n)
     # Ordinary vocabulary ids (skipping the low, often special, ids); random so no two
     # prompts share a prefix.
     return {"prompt_token_ids": [_rng.randrange(1000, _vocab - 1000) for _ in range(n)]}
@@ -88,6 +113,7 @@ def main() -> None:
     ap.add_argument("--revision")
     ap.add_argument("--gpu-memory-utilization", type=float, default=0.92)
     ap.add_argument("--compile-backend", help="override vLLM's compilation backend (fallback only)")
+    ap.add_argument("--prompts", choices=("random", "text"), default="random")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
@@ -115,6 +141,9 @@ def main() -> None:
         compilation_config={"backend": args.compile_backend} if args.compile_backend else None,
     )
     init_s = time.perf_counter() - t0
+    global _text_ids
+    if args.prompts == "text":
+        _text_ids = load_text_ids(llm.get_tokenizer())
     cache = llm.llm_engine.vllm_config.cache_config
     kv_tokens = cache.kv_cache_size_tokens or (cache.num_gpu_blocks * cache.block_size)
     result = {
@@ -135,6 +164,11 @@ def main() -> None:
             "kv_cache_dtype": str(cache.cache_dtype),
         },
         "init_s": init_s,
+        "prompts": args.prompts,
+        "prompt_text": (
+            {"repo": TINY_STORIES[0], "file": TINY_STORIES[1], "revision": TINY_STORIES[2], "tokens": len(_text_ids)}
+            if _text_ids is not None else None
+        ),
     }
 
     def generate(prompts, max_tokens):

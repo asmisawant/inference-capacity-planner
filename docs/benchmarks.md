@@ -14,6 +14,7 @@ GitHub Actions run that produced them; roofline numbers are ideal bounds.
 6. **SGLang as a second engine**: benchmark, calibrate, load-test, and let the recommender choose the engine (done).
 7. **Usable as a tool**: any Hugging Face model, `pip install`, one CLI (done).
 8. **Mixed prompt and output lengths**: model the spread of real traffic, load-test it, and add a TPOT safety margin (done).
+9. **Mixture-of-experts models**: model expert weights and reads, benchmark with real text, and fit and hold-out-test an MoE correction (done).
 
 
 ## Rule for numbers
@@ -104,7 +105,7 @@ GPU runs are launched by GitHub Actions (`.github/workflows/bench.yml`) on [Moda
 - **Results:** each run is committed as `results/<id>.json` together with the tables below, which the workflow regenerates.
 
 Spend so far: <!-- BEGIN GENERATED: bench_spend -->
-82 runs (67 succeeded), at most **$17.02** of GPU time (runner wall-clock × Modal GPU price × 1.1 for CPU/RAM).
+93 runs (77 succeeded), at most **$21.73** of GPU time (runner wall-clock × Modal GPU price × 1.1 for CPU/RAM).
 <!-- END GENERATED: bench_spend -->
 
 Configurations that did not run: **FP8 on A100-80GB** fails at vLLM 0.30.0 engine startup twice, in two different places: in torch.compile (run 016, `InductorError: auto_functionalized was not removed`) and, with the eager compile backend, in the CUTLASS FP8 GEMM (run 022, `cutlass_scaled_mm_sm80_epilogue`). The A100 has no FP8 tensor cores, so this is vLLM's weight-only FP8 path. Not retried.
@@ -530,6 +531,26 @@ Not feasible: L4 vLLM bf16 (misses SLO: TPOT 67.4 ms at batch 1).
 Not feasible: A10G vLLM awq-int4 (misses SLO: TTFT 1089 ms at batch 1); L4 vLLM awq-int4 (misses SLO: TTFT 1442 ms at batch 1, TPOT 65.1 ms at batch 1).
 
 ² never run for this model: curves transferred from the named Qwen2.5-7B run (see "Predicting models we never benchmarked" in docs/benchmarks.md).
+
+**Qwen3-30B-A3B-Instruct, chat assistant:** 1024-token prompts, 256-token outputs, 5 requests/s, TTFT ≤ 500 ms, TPOT ≤ 50 ms.
+
+| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| H100 | vLLM | fp8 | 1 | 3.95 | 0.171 | 0.857 | 44 (91) | 356 (×2.60) | 34.1 (×1.65) | 441,835 | predicted ² from 017-h100-vllm-fp8 |
+| 2× H100 | vLLM | bf16 | 1 | 7.90 | 0.343 | 1.714 | 40 (104) | 342 (×2.60) | 30.8 (×1.65) | 896,312 | predicted ² from 014-h100-vllm-bf16 |
+| 2× H100 | vLLM | fp8 | 1 | 7.90 | 0.343 | 1.714 | 18 (160) | 253 (×2.60) | 13.9 (×1.65) | 1,200,721 | predicted ² from 017-h100-vllm-fp8 |
+
+² never run for this model: curves transferred from the named Qwen2.5-7B run (see "Predicting models we never benchmarked" in docs/benchmarks.md).
+
+**OLMoE-1B-7B-Instruct, chat assistant:** 1024-token prompts, 256-token outputs, 5 requests/s, TTFT ≤ 500 ms, TPOT ≤ 50 ms.
+
+| GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 37 (95) | 297 (×2.14) | 28.3 (×1.50) | 467,986 | predicted ² from 013-a100-80gb-vllm-bf16 |
+| H100 | vLLM | bf16 | 1 | 3.95 | 0.171 | 0.857 | 23 (133) | 266 (×2.60) | 17.5 (×1.65) | 463,480 | predicted ² from 014-h100-vllm-bf16 |
+| H100 | vLLM | fp8 | 1 | 3.95 | 0.171 | 0.857 | 14 (159) | 226 (×2.60) | 10.5 (×1.65) | 514,786 | predicted ² from 017-h100-vllm-fp8 |
+
+² never run for this model: curves transferred from the named Qwen2.5-7B run (see "Predicting models we never benchmarked" in docs/benchmarks.md).
 <!-- END GENERATED: recommend_other_models -->
 
 ### Do those recommendations hold under real load?
@@ -807,3 +828,117 @@ Both held:
 - **The planner's cheapest choice for the workload (3× H100) had room to spare.**
 - Both runs recorded the lengths they sent: means within 4% of the plan, CVs 0.51–0.54
   against 0.52.
+
+## Mixture-of-experts models (step 9)
+
+A mixture-of-experts (MoE) layer replaces the MLP with many expert MLPs, and a router sends
+each token to a few of them. The roofline now models that:
+
+- **Memory holds every expert.** Parameter counts match the checkpoints exactly: Qwen3-30B-A3B
+  has 30.53B parameters, 3.35B of them active per token; OLMoE-1B-7B has 6.92B, 1.28B active.
+- **Compute follows the active parameters.**
+- **Memory reads depend on the batch.** A forward pass over N tokens reads the shared weights
+  plus, per MoE layer, the experts those tokens route to. With E experts, k chosen per token,
+  and routing treated as uniform, that is E (1 − (1 − k/E)^N) experts. One token reads k of
+  them; a long prompt or a big batch reads nearly all.
+
+So an MoE model's decode step should start far below a dense model of the same size and climb
+with the batch until every expert is read. Predictions for two MoE models use the same
+corrections learned on dense Qwen2.5-7B, and were frozen in `predictions/transfer-moe.json`
+before the runs:
+
+- **Qwen3-30B-A3B-Instruct-2507:** 128 experts, 8 per token.
+- **OLMoE-1B-7B-0125-Instruct:** 64 experts, 8 per token.
+
+<!-- BEGIN GENERATED: transfer_check_moe -->
+| Model | GPUs | Quant | KV tokens: predicted / measured | Non-KV overhead GiB: Qwen-7B / measured | TTFT ms at 1024: predicted / measured | TTFT worst error: transfer / roofline | Decode step ms at batch 1: predicted / measured | Decode worst error: transfer / roofline | Run |
+|---|---|---|---:|---:|---:|---:|---:|---:|---|
+| Qwen3-30B-A3B-Instruct | H100 | bf16 | 137,567 / 137,280 | 3.71 / 3.78 | 30 / 38 | +63% / -54% | 2.7 / 4.3 | +192% / +152% | [079-h100-vllm-qwen3moe30b-bf16](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52643309680) |
+| Qwen3-30B-A3B-Instruct | H100 | fp8 | 441,835 / 446,848 | 3.74 / 3.29 | 22 / 48 | +61% / -77% | 2.0 / 4.1 | +109% / -66% | [075-h100-vllm-qwen3moe30b-fp8](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52635122336) |
+| Qwen3-30B-A3B-Instruct | A100-80GB | bf16 | 143,574 / 155,504 | 3.48 / 2.43 | 46 / 71 | +49% / -55% | 4.4 / 7.2 | +170% / +134% | [076-a100-80gb-vllm-qwen3moe30b-bf16](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52635122336) |
+| OLMoE-1B-7B-Instruct | L4 | bf16 | 37,251 / 49,488 | 3.15 / 1.76 | 64 / 97 | -34% / -45% | 10.0 / 10.4 | +107% / +98% | [077-l4-vllm-olmoe7b-bf16](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52635122336) |
+| OLMoE-1B-7B-Instruct | A100-80GB | bf16 | 467,986 / 480,224 | 3.48 / 2.09 | 15 / 28 | -46% / -68% | 1.7 / 2.8 | -182% / -171% | [078-a100-80gb-vllm-olmoe7b-bf16](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52635122336) |
+
+Across 25 measured TTFT points and 40 decode-step points, the median |error| is 34% (TTFT) and 51% (decode) for the transfer, against 45% and 43% for the roofline alone.
+<!-- END GENERATED: transfer_check_moe -->
+
+### What the first MoE runs showed
+
+- **Memory held.** Predicted KV caches were within 0–8% on four setups, and 25% low (the safe
+  side) for OLMoE on the L4.
+- **Speed did not.** The dense Qwen-7B corrections missed by a median 34% (TTFT) and 51% (decode),
+  no better than the roofline alone.
+- **The prompts were part of the problem.** Run 074 hung (see below) and was rerun as 079. In it,
+  Qwen3-30B-A3B on an H100 decoded a batch of 128 in 12.8 ms per step. Reading all 61 GB of its
+  experts takes at least 18.2 ms at that GPU's datasheet bandwidth, so the batch cannot have read
+  every expert. The offline bench feeds random token ids, and on such input the router keeps
+  choosing a few experts.
+
+### Random prompts vs real text
+
+The `vllm-text` suite runs the same grid with prompts cut at random offsets from real English
+text: the TinyStories validation split, pinned to a dataset revision. Decode step in ms:
+
+| Setup | Batch 1 | Batch 32 | Batch 128 | Read every expert once |
+|---|---:|---:|---:|---:|
+| Qwen3-30B-A3B, H100 BF16: random (079) / text (080) | 4.3 / 4.3 | 9.1 / 12.7 | 12.8 / 20.0 | 18.2 |
+| OLMoE-1B-7B, A100-80GB BF16: random (078) / text (081) | 2.8 / 2.8 | 6.6 / 10.0 | 16.1 / 16.3 | 6.8 |
+
+With real text the large batch reads every expert, as uniform routing assumes. Mid-size batches
+still touch fewer experts than uniform routing predicts (12.7 ms at batch 32 against a roofline
+of 19.5), because tokens of related text pick overlapping experts. TinyStories is unusually
+uniform, so varied traffic probably sits between the two; the planner keeps uniform routing,
+the safe bound. MoE models are now benchmarked with real text only. Their random-prompt runs
+stay in `results/` but are not used for planning.
+
+### An MoE correction, tested on held-out setups
+
+The dense corrections fit MoE poorly in two ways. Decode has a fixed cost per step that the
+dense fit lacks. Prefill above 512 tokens jumps by a step dense models don't show. A guess at
+why, not checked: 512 tokens is vLLM's largest CUDA-graph capture size, and an MoE layer launches
+more kernels, so running uncaptured costs it more. One correction, shared by every GPU, was
+fitted on runs 080–081 (`transfer.moe_fit`):
+
+    TTFT(p)        = roofline memory + c1 × roofline compute + c0 + jump × [p > 512]
+    decode step(B) = roofline(B), experts read under uniform routing, + c
+
+The fitted values were c1 = 1.19, c0 = 0.7 ms, jump = 14.3 ms, and c = 1.6 ms. Predictions for
+three setups with no real-text run were frozen in `predictions/transfer-moe-text.json` before
+runs 082–084:
+
+<!-- BEGIN GENERATED: transfer_check_moe_text -->
+| Model | GPUs | Quant | KV tokens: predicted / measured | Non-KV overhead GiB: Qwen-7B / measured | TTFT ms at 1024: predicted / measured | TTFT worst error: transfer / roofline | Decode step ms at batch 1: predicted / measured | Decode worst error: transfer / roofline | Run |
+|---|---|---|---:|---:|---:|---:|---:|---:|---|
+| Qwen3-30B-A3B-Instruct | H100 | fp8 | 441,835 / 446,848 | 3.74 / 3.29 | 31 / 62 | -51% / -82% | 3.0 / 4.2 | -28% / -66% | [082-h100-vllm-text-qwen3moe30b-fp8](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52817504042) |
+| Qwen3-30B-A3B-Instruct | A100-80GB | bf16 | 143,574 / 155,504 | 3.48 / 2.43 | 78 / 71 | +28% / -55% | 5.5 / 7.5 | +56% / +48% | [083-a100-80gb-vllm-text-qwen3moe30b-bf16](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52817504042) |
+| OLMoE-1B-7B-Instruct | L4 | bf16 | 37,251 / 49,488 | 3.15 / 1.76 | 120 / 94 | +27% / -43% | 11.8 / 10.4 | +21% / +17% | [084-l4-vllm-text-olmoe7b-bf16](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52817504042) |
+
+Across 15 measured TTFT points and 23 decode-step points, the median |error| is 21% (TTFT) and 18% (decode) for the transfer, against 42% and 16% for the roofline alone.
+<!-- END GENERATED: transfer_check_moe_text -->
+
+- **TTFT improved:** a median error of 21%, against 42% for the roofline alone. On the A100 and
+  L4 the correction overshot by up to 28%, the safe side.
+- **H100 FP8 prefill was badly under-predicted:** 62 ms measured at 1,024–2,048 tokens against
+  31–37 ms predicted. FP8 Qwen3-30B-A3B prefilled more slowly than BF16 on the same GPU (62 vs
+  51 ms at 1,024 tokens), so the MoE kernels gain nothing from FP8 tensor cores here. Treating
+  FP8 MoE prefill as BF16 compute only cut the leave-one-out median error from 20% to 18%, so
+  that change was not made. One FP8 run is too little to model it.
+- **Decode was no better than the roofline:** median errors of 18% and 16%. Small batches were
+  under-predicted by up to 28% (the fixed cost differs by GPU). Mid-size batches were
+  over-predicted by up to 56%, from uniform routing.
+
+**What the planner does now.** The correction is refitted on all five real-text runs
+(c1 = 0.98, c0 = 0.6 ms, jump = 23.3 ms, c = 2.0 ms). On top of the per-GPU serve margins it
+adds two MoE safety factors, each the worst under-prediction when every run is predicted by a
+fit of the other four: ×2.03 on TTFT and ×1.38 on TPOT. MoE recommendations are therefore
+deliberately cautious, and they are planned for vLLM only: SGLang has no MoE evidence. MoE
+predictions have not been load-tested under `vllm serve`.
+
+### Lost run 074
+
+Run 074 hung until GitHub cancelled the job at its 75-minute timeout, which left no record. It
+started together with run 075, which used the same weights and spent 224 s downloading them into
+the shared volume; concurrent downloads of one repository are the likely cause, though its log
+was not kept. It is in the ledger by hand at its worst case, 30 minutes of H100 time ($2.17).
+The workflow now downloads each model once before the GPU jobs, and the launcher stops itself
+before GitHub's timeout, so a stuck run still records what it cost.

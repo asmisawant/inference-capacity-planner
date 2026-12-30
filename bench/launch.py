@@ -16,6 +16,7 @@ import datetime as dt
 import json
 import os
 import random
+import signal
 import subprocess
 import sys
 import time
@@ -43,6 +44,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--timeout-min", type=int, required=True)
     ap.add_argument("--serve", default="null", help="JSON serve parameters (serve suite)")
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--deadline-min", type=float, default=0,
+                    help="give up (and still write the record) after this long; keep it under the CI job timeout")
     args = ap.parse_args(argv)
     model = {"model": args.model} if args.model else {}
     run = Run(id=args.id, gpu=args.gpu, suite=args.suite, quant=args.quant, tp=args.tp,
@@ -78,6 +81,15 @@ def main(argv: list[str] | None = None) -> int:
             os.environ[key] = os.environ[key].strip()
 
     record["reached_modal"] = False  # stays False if sign-in fails: nothing was billed
+    if args.deadline_min:
+        # Run 074 hung until GitHub killed the job at its timeout, which left no record and
+        # so no ledger entry for its spend. Raising here exits the Modal app (stopping its
+        # containers) and falls through to the error path, which writes the record.
+        def _deadline(signum, frame):
+            raise TimeoutError(f"no result after {args.deadline_min:g} min; stopped by the launcher's deadline")
+
+        signal.signal(signal.SIGALRM, _deadline)
+        signal.alarm(int(args.deadline_min * 60))
     t0 = time.monotonic()
     for attempt in range(1, START_ATTEMPTS + 1):
         try:
@@ -112,6 +124,7 @@ def main(argv: list[str] | None = None) -> int:
             record["error"] = f"{type(e).__name__}: {e}"
             traceback.print_exc()
             break
+    signal.alarm(0)
     record["start_attempts"] = attempt
     record["wall_s"] = time.monotonic() - t0
     record["cost_usd_upper_bound"] = cost_usd(run.gpu, record["wall_s"], run.tp)

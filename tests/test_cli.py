@@ -41,9 +41,9 @@ def test_recommend_hub_model(capsys, hub):  # noqa: F811
 
 def test_errors_are_one_line(capsys, hub):  # noqa: F811
     served, _ = hub
-    served["mistralai/Mixtral-8x7B-Instruct-v0.1"] = {**LLAMA_8B, "num_local_experts": 8}
-    rc, _, err = run(capsys, "recommend", "--model", "mistralai/Mixtral-8x7B-Instruct-v0.1", *CHAT)
-    assert rc == 2 and "mixture-of-experts" in err and "Traceback" not in err
+    served["deepseek-ai/DeepSeek-V2-Lite-Chat"] = {**LLAMA_8B, "n_routed_experts": 64, "kv_lora_rank": 512}
+    rc, _, err = run(capsys, "recommend", "--model", "deepseek-ai/DeepSeek-V2-Lite-Chat", *CHAT)
+    assert rc == 2 and "latent attention" in err and "Traceback" not in err
     rc, _, err = run(capsys, "recommend", "--model", "foo", *CHAT)
     assert rc == 2 and "owner/name" in err
 

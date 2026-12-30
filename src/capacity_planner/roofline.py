@@ -97,6 +97,18 @@ def weight_bytes(model: ModelSpec, quant: Quantization) -> float:
     return quantized + unquantized
 
 
+def streamed_weight_bytes(model: ModelSpec, quant: Quantization, tokens: float) -> float:
+    """Weight bytes one forward pass over `tokens` tokens reads. A dense model reads all of
+    them; an MoE model reads its shared weights plus, per MoE layer, only the experts those
+    tokens route to (ModelSpec.distinct_experts): k experts for one token, nearly all for a
+    long prompt or a big batch."""
+    total = weight_bytes(model, quant)
+    if not model.is_moe:
+        return total
+    unread = model.moe_layers * (model.num_experts - model.distinct_experts(tokens)) * model.expert_params
+    return total - unread * quant.weight_bits / 8
+
+
 def kv_cache_bytes_available(
     gpu: GPUSpec,
     model: ModelSpec,
@@ -191,9 +203,9 @@ def prefill(
         raise ValueError("prompt_len and batch_size must be positive")
     _check_tp(gpu, tp)
     T, B = prompt_len, batch_size
-    linear = B * (2.0 * model.decoder_linear_params * T + 2.0 * model.vocab_size * model.hidden_size) / tp
+    linear = B * (2.0 * model.active_linear_params * T + 2.0 * model.vocab_size * model.hidden_size) / tp
     attention = B * 2.0 * model.num_layers * model.q_dim * T * (T + 1) / tp
-    bytes_moved = weight_bytes(model, quant) / tp + B * T * model.kv_bytes_per_token(kv_dtype, tp)
+    bytes_moved = streamed_weight_bytes(model, quant, B * T) / tp + B * T * model.kv_bytes_per_token(kv_dtype, tp)
     return _phase(gpu, quant, linear, attention, bytes_moved, eff, allreduce_s(gpu, model, B * T, tp))
 
 
@@ -222,8 +234,10 @@ def decode_step(
 ) -> PhaseEstimate:
     """One decode iteration: every sequence in the batch emits one token.
 
-    FLOPs: 2 * linear params (incl. lm_head) + attention over `context_len` keys, per sequence.
-    Bytes: read all weights once, read each sequence's KV, write one new KV entry each.
+    FLOPs: 2 * linear params (incl. lm_head) + attention over `context_len` keys, per sequence
+    (for MoE, each token's own experts).
+    Bytes: read the weights once (for MoE, the experts the batch touches), read each
+    sequence's KV, write one new KV entry each.
     With tensor parallelism, per-GPU shares plus all-reduces as in prefill().
     """
     if batch_size <= 0 or context_len <= 0:
@@ -233,7 +247,7 @@ def decode_step(
     kv = model.kv_bytes_per_token(kv_dtype, tp)
     linear = B * model.linear_flops_per_token(include_lm_head=True) / tp
     attention = B * model.attention_flops_per_token(context_len) / tp
-    bytes_moved = weight_bytes(model, quant) / tp + B * (context_len + 1) * kv
+    bytes_moved = streamed_weight_bytes(model, quant, B) / tp + B * (context_len + 1) * kv
     return _phase(gpu, quant, linear, attention, bytes_moved, eff, allreduce_s(gpu, model, B, tp))
 
 

@@ -57,11 +57,11 @@ def test_frozen_predictions_cover_targets():
         assert p["decode_step_s"] and set(p["ttft_s"]) == {str(x) for x in tr.TTFT_PROMPT_LENS}
 
 
-def test_write_refuses_to_overwrite(tmp_path):
-    out = tmp_path / "p.json"
-    out.write_text("{}")
-    with pytest.raises(SystemExit, match="frozen"):
-        tr.main(["--write", str(out)])
+def test_write_refuses_to_overwrite():
+    for name, (_, path, _) in tr.SETS.items():
+        if path.exists():
+            with pytest.raises(SystemExit, match="frozen"):
+                tr.main(["--set", name, "--write"])
 
 
 def test_comparison_table():
@@ -110,3 +110,26 @@ def test_recommend_flags_predicted_configs():
     assert tp2.price_per_hour == pytest.approx(2 * GPUS[tp2.gpu].price_per_hour)
     if best.predicted:
         assert "predicted ²" in table(w, recs)
+
+
+def test_moe_fit_comes_from_real_text_runs_and_drives_moe_transfers():
+    fit = tr.moe_fit()
+    assert fit is not None and all("vllm-text" in r for r in fit.runs)
+    assert fit.decode_c_s > 0 and fit.ttft_step_s > 0
+    c = tr.transfer(tr.Target("Qwen3-30B-A3B-Instruct", "H100", "bf16"))
+    assert c.moe == fit
+    assert c.decode_step_s(1) == pytest.approx(c.roofline_step_s(1) + fit.decode_c_s)
+    assert c.ttft_s(1024) - c.ttft_s(512) > fit.ttft_step_s  # the jump above 512 tokens
+    # with its leave-one-out margins, the fit covers every run it came from
+    assert fit.ttft_margin >= 1 and fit.decode_margin >= 1
+    for r, tt, dec in tr._moe_points(tr.load_results()):
+        t = tr.transfer(tr.Target(r["model"], r["gpu"], r["quant"]))
+        assert all(meas <= t.ttft_s(p) * fit.ttft_margin for p, meas, _ in tt)
+        assert all(meas <= t.decode_step_s(b, 640) * fit.decode_margin for b, meas, _ in dec)
+    # dense models keep the Qwen-7B corrections
+    assert tr.transfer(tr.Target("Granite-3.1-8B-Instruct", "H100", "bf16")).moe is None
+
+
+def test_moe_models_are_planned_from_the_moe_transfer_only():
+    configs = tr.candidate_configs("Qwen3-30B-A3B-Instruct")
+    assert configs and all(c.predicted and c.engine == "vllm" and c.moe for c in configs)

@@ -34,9 +34,27 @@ jobs:
       - id: plan
         run: python -m bench.runs plan --github-output "$GITHUB_OUTPUT"
 
-  run:
+  prefetch:
+    # Download each model once, on a CPU container, before the GPU jobs (see bench/prefetch.py).
     needs: plan
     if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e . "modal==1.6.2"
+      - run: python -m bench.prefetch --matrix '${{ needs.plan.outputs.matrix }}'
+
+  run:
+    needs: [plan, prefetch]
+    # Run even if the prefetch failed: each job still downloads what it needs.
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.count != '0'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     strategy:
@@ -59,6 +77,7 @@ jobs:
           --suite "${{ matrix.suite }}" --quant "${{ matrix.quant }}"
           --model "${{ matrix.model }}" --tp "${{ matrix.tp }}"
           --timeout-min "${{ matrix.timeout_min }}" --out "out/${{ matrix.id }}.json"
+          --deadline-min 65
           --serve '${{ toJSON(matrix.serve) }}'
       - if: always()
         uses: actions/upload-artifact@v4

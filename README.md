@@ -55,8 +55,8 @@ The columns, per replica:
 More options:
 
 ```bash
-# Any dense model on the Hugging Face Hub: its config.json is fetched and the plan is
-# predicted from it (gated models such as Llama need HF_TOKEN)
+# Any dense or mixture-of-experts model on the Hugging Face Hub: its config.json is fetched
+# and the plan is predicted from it (gated models such as Llama need HF_TOKEN)
 capacity-planner recommend --model meta-llama/Llama-3.1-8B-Instruct \
     --prompt 2048 --output 256 --rps 20 --ttft-ms 300 --tpot-ms 30
 
@@ -110,8 +110,11 @@ All predictions in those checks were committed before the GPU runs that tested t
 
 - **GPUs:** L4, A10G, A100 40/80 GB and H100, at Modal's on-demand prices (`capacity-planner gpus`).
 - **Engines:** vLLM 0.30.0 and SGLang 0.5.21, with prefix caching off.
-- **Models:** dense decoder-only transformers. Mixture-of-experts and multimodal
-  configs are refused, not guessed.
+- **Models:** decoder-only transformers, dense or mixture-of-experts (Mixtral, Qwen-MoE,
+  OLMoE, Granite-MoE). MoE plans are vLLM-only and deliberately cautious: their speed
+  predictions are less accurate (see step 9 in [docs/benchmarks.md](docs/benchmarks.md)), so
+  they carry extra safety factors. DeepSeek-style latent attention, natively MXFP4 checkpoints
+  (gpt-oss) and multimodal configs are refused, not guessed.
 - **Traffic:** random (Poisson) arrivals with fixed or mixed prompt and output lengths.
   Shared prompt prefixes (prefix caching) and bursty or time-varying load are not modelled yet.
 - **Quality:** FP8 and AWQ are treated as acceptable when cheaper. Check model quality

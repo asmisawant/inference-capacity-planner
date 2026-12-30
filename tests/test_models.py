@@ -115,14 +115,60 @@ def test_unknown_hub_repo(hub):
         M.load_model("not-a-repo-id")
 
 
-def test_moe_and_multimodal_configs_are_refused(hub):
+MIXTRAL_8X7B = {  # mistralai/Mixtral-8x7B-Instruct-v0.1 config.json, architecture fields
+    "architectures": ["MixtralForCausalLM"], "hidden_size": 4096, "intermediate_size": 14336,
+    "num_hidden_layers": 32, "num_attention_heads": 32, "num_key_value_heads": 8, "vocab_size": 32000,
+    "max_position_embeddings": 32768, "tie_word_embeddings": False, "num_local_experts": 8,
+    "num_experts_per_tok": 2,
+}
+
+
+def test_unsupported_configs_are_refused(hub):
     served, _ = hub
-    served["mistralai/Mixtral-8x7B-Instruct-v0.1"] = {**LLAMA_8B, "num_local_experts": 8}
+    served["deepseek-ai/DeepSeek-V2-Lite-Chat"] = {**LLAMA_8B, "n_routed_experts": 64, "kv_lora_rank": 512}
+    served["openai/gpt-oss-20b"] = {**LLAMA_8B, "num_local_experts": 32, "experts_per_token": 4,
+                                    "quantization_config": {"quant_method": "mxfp4"}}
     served["google/gemma-3-12b-it"] = {"architectures": ["Gemma3ForConditionalGeneration"], "text_config": {}}
-    with pytest.raises(M.UnsupportedModel, match="mixture-of-experts"):
-        M.load_model("mistralai/Mixtral-8x7B-Instruct-v0.1")
-    with pytest.raises(M.UnsupportedModel, match="multimodal"):
-        M.load_model("google/gemma-3-12b-it")
+    served["odd/moe"] = {**LLAMA_8B, "num_local_experts": 8}
+    for repo, why in (
+        ("deepseek-ai/DeepSeek-V2-Lite-Chat", "latent attention"), ("openai/gpt-oss-20b", "MXFP4"),
+        ("google/gemma-3-12b-it", "multimodal"), ("odd/moe", "experts per token"),
+    ):
+        with pytest.raises(M.UnsupportedModel, match=why):
+            M.load_model(repo)
+
+
+def test_moe_params_and_expert_reads(hub):
+    served, _ = hub
+    served["mistralai/Mixtral-8x7B-Instruct-v0.1"] = MIXTRAL_8X7B
+    m = M.load_model("mistralai/Mixtral-8x7B-Instruct-v0.1")
+    assert m.is_moe and m.moe_layers == 32
+    assert m.total_params == 46_702_792_704  # Mixtral-8x7B's 46.7B
+    assert round(m.active_params / 1e9, 1) == 12.9  # "12.9B active parameters per token"
+    assert m.distinct_experts(1) == pytest.approx(2) and m.distinct_experts(0) == 0
+    assert m.distinct_experts(64) == pytest.approx(8, rel=1e-6)  # a big batch reads every expert
+    q = load_model("Qwen3-30B-A3B-Instruct")  # 128 experts, 8 per token
+    assert q.distinct_experts(16) == pytest.approx(128 * (1 - (1 - 8 / 128) ** 16))
+    assert load_model().distinct_experts(16) == 0 and not load_model().is_moe
+
+
+def test_moe_roofline_reads_only_touched_experts():
+    from capacity_planner import roofline as rf
+    from capacity_planner.gpus import GPUS
+
+    q, h100, bf16 = load_model("Qwen3-30B-A3B-Instruct"), GPUS["H100"], rf.QUANTIZATIONS["bf16"]
+    full = rf.weight_bytes(q, bf16)
+    one = rf.streamed_weight_bytes(q, bf16, 1)
+    expert_bytes = q.moe_layers * q.expert_params * 2
+    assert full - one == pytest.approx((q.num_experts - 8) * expert_bytes)
+    assert one < rf.streamed_weight_bytes(q, bf16, 32) < full
+    # decode at batch 1 reads ~3B params' worth, not 30B: memory time far below a dense 30B
+    assert rf.decode_step(h100, q, bf16, 1, 640).memory_s < 0.2 * full / (h100.mem_bw_gbs * 1e9)
+    # FLOPs follow active parameters
+    assert q.linear_flops_per_token(include_lm_head=False) == 2 * q.active_linear_params
+    # a dense model streams every weight whatever the batch
+    d = load_model()
+    assert rf.streamed_weight_bytes(d, bf16, 1) == rf.weight_bytes(d, bf16)
 
 
 def test_registry_models_resolve_by_repo_id_without_network(hub):

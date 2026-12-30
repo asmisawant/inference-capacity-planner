@@ -134,7 +134,7 @@ def test_prefix_cli(capsys):
     from capacity_planner.cli import main
 
     rc = main(["recommend", "--prompt", "2048", "--output", "256", "--prefix-len", "1536",
-               "--rps", "5", "--ttft-ms", "300", "--tpot-ms", "30", "--top", "1"])
+               "--rps", "5", "--ttft-ms", "300", "--tpot-ms", "30", "--top", "1", "--engine", "vllm"])
     out = capsys.readouterr().out
     assert rc == 0 and "the first 1536 prompt tokens shared" in out and "enable_prefix_caching=True" in out
 

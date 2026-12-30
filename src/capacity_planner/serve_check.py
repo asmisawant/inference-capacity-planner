@@ -156,6 +156,16 @@ BURST_CHECK = (
 )
 BURST_CHECK_PREDICTIONS = PREDICTIONS_DIR / "serve-burst.json"
 
+# Runs 101-103 measured p90 TTFT 21-40% above the frozen predictions: the Poisson halving for
+# fixed-length service was kept under bursts, where Kingman / Allen-Cunneen give (ca2 + 1) /
+# (ca2 + cs2) instead (recommend.service_factor). Two checks the corrected model wasn't fitted
+# on: the failed setup (A100-80GB chat) at its new answer, and the tight long-context pick.
+BURST_HOLDOUT = (
+    ServeTarget("Qwen2.5-7B-Instruct", "Chat assistant", "A100-80GB", "bf16", burstiness=0.25),
+    ServeTarget("Qwen2.5-7B-Instruct", "Long-context interactive", "H100", "fp8", burstiness=0.25),
+)
+BURST_HOLDOUT_PREDICTIONS = PREDICTIONS_DIR / "serve-burst-holdout.json"
+
 SETS = {
     "step5": (TARGETS, PREDICTIONS),
     "h100-margin": (MARGIN_CHECK, MARGIN_CHECK_PREDICTIONS),
@@ -168,6 +178,7 @@ SETS = {
     "prefix": (PREFIX_CHECK, PREFIX_CHECK_PREDICTIONS),
     "prefix-holdout": (PREFIX_HOLDOUT, PREFIX_HOLDOUT_PREDICTIONS),
     "burst": (BURST_CHECK, BURST_CHECK_PREDICTIONS),
+    "burst-holdout": (BURST_HOLDOUT, BURST_HOLDOUT_PREDICTIONS),
 }
 SERVE_SUITE = {"vllm": "serve", "sglang": "sglang-serve"}
 TEXT_SUITE = "serve-text"
@@ -400,6 +411,32 @@ def prefix_table(results: list[dict] | None = None, preds: dict | None = None) -
             f"| {p['workload']}{' (lengths ±' + format(s['range_ratio'], 'g') + ')' if s.get('range_ratio') else ''} "
             f"| {s['prefix']} / {s['prompt']} | {p['gpu']} {p['quant']} | {p['replicas']} ({without}) "
             f"| {p['ttft_p90_s'] * 1e3:.0f} / {nocache} / {meas} | {p['tpot_s'] * 1e3:.1f} / {mtpot} | {hit} | {run} |"
+        )
+    return "\n".join(rows)
+
+
+def burst_refit_table(results: list[dict] | None = None) -> str:
+    """Runs 101-103 under the corrected burst model (fitted after seeing them): not a test."""
+    from .recommend import predict as _predict
+
+    results = load_results() if results is None else results
+    preds = load_predictions(BURST_CHECK_PREDICTIONS)
+    cal = engine_calibrations(results)["vllm"][0]
+    rows = ["| Run | p90 TTFT ms: frozen / corrected model / measured | p50 TTFT ms: frozen / corrected / measured |",
+            "|---|---|---|"]
+    for t in BURST_CHECK:
+        p = preds.get(t.key)
+        r = measured_run(results, p) if p else None
+        if r is None:
+            continue
+        s = p["serve"]
+        c = {c.key: c for c in candidate_configs(t.model, results) if c.engine == t.engine}[(t.gpu, t.quant, t.tp)]
+        w = Workload(s["prompt"], s["output"], s["rps"], 1e9, 1e9).with_burstiness(s["burstiness"])
+        q = _predict(c, w, s["max_num_seqs"], cal.overhead_s)
+        res = r["result"]["serve"]["result"]
+        rows.append(
+            f"| {r['id']} | {p['ttft_p90_s'] * 1e3:.0f} / {q.ttft_p90_s * 1e3:.0f} / {res['p90_ttft_ms']:.0f} "
+            f"| {p['ttft_p50_s'] * 1e3:.0f} / {q.ttft_p50_s * 1e3:.0f} / {res['median_ttft_ms']:.0f} |"
         )
     return "\n".join(rows)
 

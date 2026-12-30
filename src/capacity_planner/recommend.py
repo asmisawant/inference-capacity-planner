@@ -524,7 +524,7 @@ def queue_prediction(
         rho = rps * busy.ttft_s  # prefills share one GPU: M/D/1 with service = TTFT
         if a >= slots or rho >= 1:
             return None
-        acf = 2 / (1 + SERVICE_CV2)  # Allen-Cunneen: deterministic service halves the wait
+        acf = service_factor(1 / k, SERVICE_CV2)  # deterministic service: half the Poisson wait
         sig_s, sig_p = wait_probability(rps, slots / service, k), wait_probability(rps, 1 / busy.ttft_s, k)
         return QueuePrediction(
             slots=slots,
@@ -556,14 +556,23 @@ def queue_prediction(
         service_s=es,
         utilization=a / slots,
         p_wait=_slot_wait(slots, a, sig_s),
-        slot_rate=2 / (1 + cs2) * slots / es * (1 - sig_s),
+        slot_rate=service_factor(1 / k, cs2) * slots / es * (1 - sig_s),
         p_prefill=sig_p,
-        prefill_rate=2 * ex * (1 - sig_p) / ex2,
+        prefill_rate=service_factor(1 / k, ex2 / (ex * ex) - 1) / ex * (1 - sig_p),
         busy=busy,
         base_ttft_s=ex + step / 2 + overhead_s,
         bases=tuple((xi + step / 2 + overhead_s, q) for xi, q in zip(x, qs)),
         service_cv2=cs2,
     )
+
+
+def service_factor(ca2: float, cs2: float) -> float:
+    """How much faster than exponential service a queue drains, given the arrival gaps' and
+    service times' squared coefficients of variation: the ratio of Kingman / Allen-Cunneen's
+    (ca2 + 1) to (ca2 + cs2), multiplying the GI/M wait rate. Poisson (ca2 = 1) and fixed
+    service (cs2 = 0) give 2, the old halving; bursty arrivals shrink it toward 1, as the
+    arrival clumps, not the service, then make most of the wait."""
+    return (ca2 + 1) / (ca2 + cs2)
 
 
 def _slot_wait(slots: int, a: float, sigma: float) -> float:

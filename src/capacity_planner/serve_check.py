@@ -38,12 +38,14 @@ class ServeTarget:
     tp: int = 1
     engine: str = "vllm"
     range_ratio: float = 0.0  # mixed lengths: uniform in [L (1 - r), L (1 + r)] around the workload's
+    prompts: str = "random"  # "text": real-text prompts (the serve-text suite)
 
     @property
     def key(self) -> str:
         base = f"{self.model}|{self.workload}|{self.gpu}|{self.quant}|tp{self.tp}"
         base = base if self.engine == "vllm" else f"{base}|{self.engine}"
-        return base if not self.range_ratio else f"{base}|mixed{self.range_ratio:g}"
+        base = base if not self.range_ratio else f"{base}|mixed{self.range_ratio:g}"
+        return base if self.prompts == "random" else f"{base}|{self.prompts}"
 
 
 # The recommender's first or second choice for each, mixing configs vLLM ran for the model
@@ -94,14 +96,48 @@ MIXED_HOLDOUT = (
 )
 MIXED_HOLDOUT_PREDICTIONS = PREDICTIONS_DIR / "serve-mixed-holdout.json"
 
+# Mixture-of-experts recommendations under load (step 10), with real-text prompts: the
+# planner's top single-GPU pick for each workload. Their curves come from the MoE correction
+# and carry its leave-one-out safety factors on top of the per-GPU serve margins.
+MOE_CHECK = (
+    ServeTarget("Qwen3-30B-A3B-Instruct", "Chat assistant", "H100", "fp8", prompts="text"),
+    ServeTarget("Qwen3-30B-A3B-Instruct", "Long-context interactive", "H100", "fp8", prompts="text"),
+    ServeTarget("OLMoE-1B-7B-Instruct", "Chat assistant", "A100-80GB", "bf16", prompts="text"),
+    ServeTarget("OLMoE-1B-7B-Instruct", "Offline batch generation", "A100-80GB", "bf16", prompts="text"),
+)
+MOE_CHECK_PREDICTIONS = PREDICTIONS_DIR / "serve-moe.json"
+
+# After step 10 dropped the offline MoE factors, the cheapest Qwen3-30B-A3B plans split each
+# replica over two H100s. No MoE model had run tensor-parallel: these check those picks.
+MOE_TP2_CHECK = (
+    ServeTarget("Qwen3-30B-A3B-Instruct", "Long-context interactive", "H100", "fp8", tp=2, prompts="text"),
+    ServeTarget("Qwen3-30B-A3B-Instruct", "Offline batch generation", "H100", "fp8", tp=2, prompts="text"),
+)
+MOE_TP2_PREDICTIONS = PREDICTIONS_DIR / "serve-moe-tp2.json"
+
+# With tensor-parallel MoE dropped, the offline pick for Qwen3-30B-A3B runs one H100 at a
+# heavy load (12.5 req/s, 256 slots), the regime where the 2-GPU replica (094) fell behind.
+MOE_OFFLINE_CHECK = (
+    ServeTarget("Qwen3-30B-A3B-Instruct", "Offline batch generation", "H100", "fp8", prompts="text"),
+)
+MOE_OFFLINE_PREDICTIONS = PREDICTIONS_DIR / "serve-moe-offline.json"
+
 SETS = {
     "step5": (TARGETS, PREDICTIONS),
     "h100-margin": (MARGIN_CHECK, MARGIN_CHECK_PREDICTIONS),
     "sglang": (SGLANG_CHECK, SGLANG_CHECK_PREDICTIONS),
     "mixed": (MIXED_CHECK, MIXED_CHECK_PREDICTIONS),
     "mixed-holdout": (MIXED_HOLDOUT, MIXED_HOLDOUT_PREDICTIONS),
+    "moe": (MOE_CHECK, MOE_CHECK_PREDICTIONS),
+    "moe-tp2": (MOE_TP2_CHECK, MOE_TP2_PREDICTIONS),
+    "moe-offline": (MOE_OFFLINE_CHECK, MOE_OFFLINE_PREDICTIONS),
 }
 SERVE_SUITE = {"vllm": "serve", "sglang": "sglang-serve"}
+TEXT_SUITE = "serve-text"
+
+
+def suite_of(p: dict) -> str:
+    return p.get("suite") or SERVE_SUITE[p.get("engine", "vllm")]
 
 
 def serve_prediction(t: ServeTarget, results: list[dict] | None = None) -> dict:
@@ -111,6 +147,8 @@ def serve_prediction(t: ServeTarget, results: list[dict] | None = None) -> dict:
     w = Workload.uniform(fixed.prompt_len, fixed.output_len, t.range_ratio, fixed.rps, fixed.ttft_slo_s, fixed.tpot_slo_s)
     configs = {c.key: c for c in candidate_configs(t.model, results) if c.engine == t.engine}
     c = configs[(t.gpu, t.quant, t.tp)]
+    if t.prompts != "random" and t.engine != "vllm":
+        raise ValueError(f"{t.key}: real-text serve runs are vLLM only")
     rec = evaluate(c, w, cal(t.gpu), cal.overhead_s, cal.tpot(t.gpu))
     if not rec.feasible:
         raise ValueError(f"{t.key}: recommender finds it infeasible ({rec.reason})")
@@ -142,6 +180,8 @@ def serve_prediction(t: ServeTarget, results: list[dict] | None = None) -> dict:
         out["lengths"] = {"prompt_mean": w.mean_prompt, "prompt_cv": w.cv("prompt"),
                           "output_mean": w.mean_output, "output_cv": w.cv("output")}
         out["fixed_length_baseline"] = {"ttft_p50_s": b.ttft_p50_s, "ttft_p90_s": b.ttft_p90_s, "tpot_s": b.busy.tpot_s}
+    if t.prompts != "random":
+        out["suite"] = TEXT_SUITE
     if t.engine != "vllm":  # the step 5 files predate engines: no key means vLLM
         out["engine"] = t.engine
         out["calibration"] = "own serve runs" if load_tested else "borrowed from vLLM (no serve runs on this engine)"
@@ -167,7 +207,7 @@ def measured_run(results: list[dict], p: dict) -> dict | None:
     found = None
     for r in results:
         if (
-            r["suite"] == SERVE_SUITE[p.get("engine", "vllm")] and r.get("model") == p["model"] and r["gpu"] == p["gpu"]
+            r["suite"] == suite_of(p) and r.get("model") == p["model"] and r["gpu"] == p["gpu"]
             and r["quant"] == p["quant"] and r.get("tp", 1) == p["tp"] and r["serve"] == p["serve"]
         ):
             found = r

@@ -91,8 +91,10 @@ class MoEFit:
     ttft_step_s: float
     decode_c_s: float
     runs: tuple[str, ...]
-    # Safety factors for planning (>= 1): the worst under-prediction when each run is predicted
-    # by a fit of the others (leave-one-out), max(measured / predicted). 1.0 until 3 runs.
+    # The worst under-prediction when each run is predicted by a fit of the others
+    # (leave-one-out), max(measured / predicted), >= 1; 1.0 until 3 runs. Step 9 planned MoE
+    # with these as extra safety factors; step 10's load tests showed the per-GPU serve
+    # margins cover MoE plans, so they are reported, not applied.
     ttft_margin: float = 1.0
     decode_margin: float = 1.0
 
@@ -310,6 +312,11 @@ def candidate_configs(model: str = DEFAULT_MODEL, results: list[dict] | None = N
         for f in fits(results, engine=engine):
             for tp in TRANSFER_TPS:
                 if (f.gpu, f.quant, tp) in have or (tp > 1 and GPUS[f.gpu].nvlink_gbs is None):
+                    continue
+                # Tensor-parallel MoE replicas ran far slower than modelled (step 10, runs
+                # 093-094: 2x H100 decoded slower than the one-GPU prediction), so MoE models
+                # are planned on one GPU per replica until that is benchmarked and modelled.
+                if tp > 1 and spec.is_moe:
                     continue
                 if f.quant == "awq-int4" and not awq_ok:
                     continue

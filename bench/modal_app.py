@@ -33,6 +33,9 @@ image = (
     .entrypoint([])  # the image's entrypoint starts `vllm serve`
     .run_commands('command -v python || ln -s "$(command -v python3)" /usr/local/bin/python')
     .env({"HF_HOME": HF_CACHE, "HF_XET_HIGH_PERFORMANCE": "1"})
+    # vllm bench serve's custom dataset (the serve-text suite) reads JSONL with pandas, which
+    # the image leaves out (it is in vLLM's optional "bench" extra).
+    .pip_install("pandas==2.2.3")
     # Keep non-Python files: the model registry and configs live in capacity_planner/data.
     .add_local_python_source("bench", "capacity_planner", ignore=["**/__pycache__/**"])
 )
@@ -109,8 +112,9 @@ class Bench:
                 out = {"gpu_info": info, "micro": micro.run()}
             elif suite in ("vllm", "vllm-text"):
                 out = {"gpu_info": info, suite: self._vllm(quant, revision, text=suite == "vllm-text")}
-            elif suite == "serve":
-                out = {"gpu_info": info, "serve": self._serve(quant, revision, serve)}
+            elif suite in ("serve", "serve-text"):
+                # serve-text keeps the serve schema under the same key (as sglang-serve does)
+                out = {"gpu_info": info, "serve": self._serve(quant, revision, serve, text=suite == "serve-text")}
             else:
                 raise ValueError(suite)
             return json.loads(json.dumps(out, default=str))
@@ -129,12 +133,9 @@ class Bench:
 
         self._prompt_args = ["--prompts", "text"] if text else []
         if text:  # the child runs with HF_HUB_OFFLINE=1, so fetch the pinned text here
-            from huggingface_hub import hf_hub_download
+            from bench.vllm_bench import fetch_text
 
-            from bench.vllm_bench import TINY_STORIES
-
-            repo, name, rev = TINY_STORIES
-            hf_hub_download(repo, name, repo_type="dataset", revision=rev)
+            fetch_text()
         rc, log, result = self._vllm_once(quant, revision, compile_backend=None)
         fallback = None
         if rc != 0 and "InductorError" in log:
@@ -149,14 +150,19 @@ class Bench:
         result["log_summary"] = parse_vllm_log(log)
         return result
 
-    def _serve(self, quant: str, revision: str | None, serve: dict) -> dict:
+    def _serve(self, quant: str, revision: str | None, serve: dict, text: bool = False) -> dict:
         from bench.parse import parse_vllm_log
+
+        if text:  # the child runs offline: fetch the pinned text here
+            from bench.vllm_bench import fetch_text
+
+            fetch_text()
 
         extra = [
             "--max-num-seqs", str(serve["max_num_seqs"]), "--prompt", str(serve["prompt"]),
             "--output", str(serve["output"]), "--rps", str(serve["rps"]),
             "--range-ratio", str(serve.get("range_ratio", 0.0)),
-        ]
+        ] + (["--prompts", "text"] if text else [])
         rc, log, result = self._run_child("bench.serve_bench", quant, revision, extra)
         if rc != 0:
             tail = "".join(log.splitlines(keepends=True)[-40:])

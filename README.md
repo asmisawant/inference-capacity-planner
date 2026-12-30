@@ -34,8 +34,8 @@ Qwen2.5-7B-Instruct: 1024-token prompts, 256-token outputs, 5 requests/s, TTFT �
 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 56 (70) | 325 (×1.21) | 43.2 (×1.36) | 360,528 | 012-a100-40gb-vllm-bf16 |
-| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 27 (105) | 231 (×1.06) | 20.5 (×1.08) | 1,045,408 | 013-a100-80gb-vllm-bf16 |
+| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 56 (70) | 328 (×1.25) | 43.2 (×1.36) | 360,528 | 012-a100-40gb-vllm-bf16 |
+| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 27 (105) | 230 (×1.08) | 20.5 (×1.08) | 1,045,408 | 013-a100-80gb-vllm-bf16 |
 | A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 28 (97) | 250 (×1.00) | 21.2 (×1.00) | 956,292 | 052-a100-80gb-sglang-bf16 |
 
 Not feasible: L4 SGLang bf16 (misses SLO: TPOT 68.3 ms at batch 1); L4 vLLM bf16 (misses SLO: TPOT 58.2 ms at batch 1).
@@ -78,7 +78,7 @@ capacity-planner gpus     # GPU specs and prices
 
 <!-- BEGIN GENERATED: accuracy_summary -->
 - **Models it was never tuned on** (Granite-8B, Qwen-32B, including 2-GPU setups): over 9 benchmark runs and 118 measured points, the median error of the predicted time to first token is 5% and of the decode step 9%. The roofline alone, with GPU efficiencies from microbenchmarks, is off by 31% and 19%.
-- **Recommendations under real load**: 16 recommended setups were load-tested with `vllm serve` or SGLang's server after their predictions were committed. 13 met their p90 TTFT and TPOT targets; the misses (runs 045, 065, 070) led to fixes in the planner, described in the benchmark log. The predicted p90 TTFT, with its safety margin, was at or above the measured one in 9 of 16.
+- **Recommendations under real load**: 23 recommended setups were load-tested with `vllm serve` or SGLang's server after their predictions were committed. 19 met their p90 TTFT and TPOT targets; the misses (runs 045, 065, 070, 094) led to fixes in the planner, described in the benchmark log. The predicted p90 TTFT, with its safety margin, was at or above the measured one in 14 of 23.
 <!-- END GENERATED: accuracy_summary -->
 
 All predictions in those checks were committed before the GPU runs that tested them. The
@@ -111,9 +111,9 @@ All predictions in those checks were committed before the GPU runs that tested t
 - **GPUs:** L4, A10G, A100 40/80 GB and H100, at Modal's on-demand prices (`capacity-planner gpus`).
 - **Engines:** vLLM 0.30.0 and SGLang 0.5.21, with prefix caching off.
 - **Models:** decoder-only transformers, dense or mixture-of-experts (Mixtral, Qwen-MoE,
-  OLMoE, Granite-MoE). MoE plans are vLLM-only and deliberately cautious: their speed
-  predictions are less accurate (see step 9 in [docs/benchmarks.md](docs/benchmarks.md)), so
-  they carry extra safety factors. DeepSeek-style latent attention, natively MXFP4 checkpoints
+  OLMoE, Granite-MoE). MoE plans are vLLM-only and use one GPU per replica: splitting an
+  MoE model across GPUs ran far slower than modelled (steps 9–10 in
+  [docs/benchmarks.md](docs/benchmarks.md)). DeepSeek-style latent attention, natively MXFP4 checkpoints
   (gpt-oss) and multimodal configs are refused, not guessed.
 - **Traffic:** random (Poisson) arrivals with fixed or mixed prompt and output lengths.
   Shared prompt prefixes (prefix caching) and bursty or time-varying load are not modelled yet.

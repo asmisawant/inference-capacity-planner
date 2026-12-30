@@ -69,3 +69,15 @@ def test_serve_runs_match_configs_by_model():
     pairs = serve_runs(results, configs)
     assert pairs and all(c.model.name == r.get("model") and c.tp == r.get("tp", 1) for r, c, _ in pairs)
     assert {r["id"] for r, _, _ in pairs} >= {"044-h100-serve-qwen32b-fp8-chat", "043-h100-serve-granite8b-fp8-longctx"}
+
+
+def test_moe_serve_targets_use_real_text():
+    from capacity_planner import serve_check as sc
+    from bench.runs import Run
+
+    for t in sc.MOE_CHECK:
+        p = sc.serve_prediction(t)
+        assert p["suite"] == "serve-text" and sc.suite_of(p) == "serve-text"
+        assert "moe_safety" not in p  # since step 10 MoE plans use the per-GPU serve margins only
+        Run(id="x", gpu=t.gpu, suite="serve-text", quant=t.quant, model=t.model, serve=p["serve"])
+    assert sc.suite_of({"engine": "sglang"}) == "sglang-serve" and sc.suite_of({}) == "serve"

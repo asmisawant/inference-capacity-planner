@@ -133,3 +133,4 @@ def test_moe_fit_comes_from_real_text_runs_and_drives_moe_transfers():
 def test_moe_models_are_planned_from_the_moe_transfer_only():
     configs = tr.candidate_configs("Qwen3-30B-A3B-Instruct")
     assert configs and all(c.predicted and c.engine == "vllm" and c.moe for c in configs)
+    assert all(c.tp == 1 for c in configs)  # step 10: tensor-parallel MoE is not planned

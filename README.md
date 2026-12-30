@@ -38,7 +38,7 @@ Qwen2.5-7B-Instruct: 1024-token prompts, 256-token outputs, 5 requests/s, TTFT �
 | A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 27 (105) | 229 (×1.08) | 20.5 (×1.08) | 1,045,408 | 013-a100-80gb-vllm-bf16 |
 | A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 28 (97) | 250 (×1.00) | 21.2 (×1.00) | 956,292 | 052-a100-80gb-sglang-bf16 |
 
-Not feasible: L4 SGLang bf16 (misses SLO: TPOT 68.3 ms at batch 1); L4 vLLM bf16 (misses SLO: TPOT 58.2 ms at batch 1).
+Not feasible: L4 SGLang bf16 (misses SLO: TPOT 68.3 ms at batch 1); L4 vLLM bf16 (misses SLO: TPOT 59.0 ms at batch 1).
 
 Recommended: 1 x A100-40GB, vLLM 0.30.0, quant=bf16, tensor_parallel_size=1, max_num_seqs=76, gpu_memory_utilization=0.92; KV cache 360,528 tokens/replica; $2.10/hr, $0.091 per 1M tokens
 ```
@@ -82,7 +82,7 @@ capacity-planner gpus     # GPU specs and prices
 
 <!-- BEGIN GENERATED: accuracy_summary -->
 - **Models it was never tuned on** (Granite-8B, Qwen-32B, including 2-GPU setups): over 9 benchmark runs and 118 measured points, the median error of the predicted time to first token is 5% and of the decode step 9%. The roofline alone, with GPU efficiencies from microbenchmarks, is off by 31% and 19%.
-- **Recommendations under real load**: 26 recommended setups were load-tested with `vllm serve` or SGLang's server after their predictions were committed. 21 met their p90 TTFT and TPOT targets; the misses (runs 045, 065, 070, 094, 097) led to fixes in the planner, described in the benchmark log. The predicted p90 TTFT, with its safety margin, was at or above the measured one in 16 of 26.
+- **Recommendations under real load**: 28 recommended setups were load-tested with `vllm serve` or SGLang's server after their predictions were committed. 23 met their p90 TTFT and TPOT targets; the misses (runs 045, 065, 070, 094, 097) led to fixes in the planner, described in the benchmark log. The predicted p90 TTFT, with its safety margin, was at or above the measured one in 17 of 28.
 <!-- END GENERATED: accuracy_summary -->
 
 All predictions in those checks were committed before the GPU runs that tested them. The

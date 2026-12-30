@@ -1024,3 +1024,15 @@ every expert's 768-wide projections in two leaves very small matrix multiplies, 
 (`transfer.candidate_configs`) until tensor-parallel MoE is benchmarked and modelled. The
 long-context and offline picks for Qwen3-30B-A3B become 4 × H100 FP8 ($15.80/hr). Runs 093–094
 match no config the planner offers, so they don't feed the serve calibration.
+
+### The one-GPU offline pick under heavy load
+
+The new offline pick for Qwen3-30B-A3B runs one H100 FP8 per replica at 12.5 req/s with 256
+slots, the kind of load where the 2-GPU replica fell behind. Its prediction was frozen in
+`predictions/serve-moe-offline.json` before the run:
+
+<!-- BEGIN GENERATED: serve_moe_offline_check -->
+| Model | Workload | Replica | Curves | Load per replica (req/s, max_num_seqs) | TTFT ms p50: predicted / measured | TTFT ms p90: predicted / measured (error) | p90 × margin vs target | Margin covers measured p90 | TPOT ms: predicted / measured (target) | Targets met | Run |
+|---|---|---|---|---|---:|---:|---|---|---:|---|---|
+| Qwen3-30B-A3B-Instruct | Offline batch generation (4 replicas) | H100 fp8 | predicted from 017-h100-vllm-fp8 | 12.5, 256 | 74 / – | 105 / – | 137 vs 5000 | – | 19.4 / – (200) | – | not run yet |
+<!-- END GENERATED: serve_moe_offline_check -->

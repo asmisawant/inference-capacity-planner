@@ -115,6 +115,13 @@ MOE_TP2_CHECK = (
 )
 MOE_TP2_PREDICTIONS = PREDICTIONS_DIR / "serve-moe-tp2.json"
 
+# With tensor-parallel MoE dropped, the offline pick for Qwen3-30B-A3B runs one H100 at a
+# heavy load (12.5 req/s, 256 slots), the regime where the 2-GPU replica (094) fell behind.
+MOE_OFFLINE_CHECK = (
+    ServeTarget("Qwen3-30B-A3B-Instruct", "Offline batch generation", "H100", "fp8", prompts="text"),
+)
+MOE_OFFLINE_PREDICTIONS = PREDICTIONS_DIR / "serve-moe-offline.json"
+
 SETS = {
     "step5": (TARGETS, PREDICTIONS),
     "h100-margin": (MARGIN_CHECK, MARGIN_CHECK_PREDICTIONS),
@@ -123,6 +130,7 @@ SETS = {
     "mixed-holdout": (MIXED_HOLDOUT, MIXED_HOLDOUT_PREDICTIONS),
     "moe": (MOE_CHECK, MOE_CHECK_PREDICTIONS),
     "moe-tp2": (MOE_TP2_CHECK, MOE_TP2_PREDICTIONS),
+    "moe-offline": (MOE_OFFLINE_CHECK, MOE_OFFLINE_PREDICTIONS),
 }
 SERVE_SUITE = {"vllm": "serve", "sglang": "sglang-serve"}
 TEXT_SUITE = "serve-text"

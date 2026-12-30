@@ -1,0 +1,38 @@
+{
+  "method": "capacity_planner.serve_check: recommender output for one replica at its share of the load",
+  "serving_overhead_s": 0.036563071660368665,
+  "predictions": {
+    "Qwen3-30B-A3B-Instruct|Offline batch generation|H100|fp8|tp1|text": {
+      "model": "Qwen3-30B-A3B-Instruct",
+      "gpu": "H100",
+      "quant": "fp8",
+      "tp": 1,
+      "workload": "Offline batch generation",
+      "slo": {
+        "ttft_p90_s": 5.0,
+        "tpot_s": 0.2
+      },
+      "total_rps": 50,
+      "replicas": 4,
+      "curves": "predicted from 017-h100-vllm-fp8",
+      "serve": {
+        "prompt": 512,
+        "output": 512,
+        "rps": 12.5,
+        "max_num_seqs": 256
+      },
+      "ttft_p50_s": 0.07415392867188306,
+      "ttft_p90_s": 0.10467739969459014,
+      "ttft_margin": 1.312634291667455,
+      "tpot_s": 0.019416767050218754,
+      "busy_batch": 125,
+      "tpot_margin": 1.1931937194652025,
+      "with_tpot_margin": {
+        "ttft_p90_s": 0.10891077530913956,
+        "tpot_s": 0.02567669549752367,
+        "utilization": 0.6434101607999682
+      },
+      "suite": "serve-text"
+    }
+  }
+}

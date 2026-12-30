@@ -73,6 +73,78 @@ TARGETS = (
 )
 
 
+# Mixture-of-experts correction (step 9), fitted on the real-text ("vllm-text") runs of MoE
+# models. The dense Qwen-7B corrections fit MoE poorly: decode had a fixed cost the dense fit
+# lacks, and prefill above 512 tokens jumped by a step dense models don't show. A guess at
+# why, not checked: 512 tokens is vLLM's largest CUDA-graph capture size, and an MoE layer
+# launches more kernels, so running uncaptured costs it more. Forms, shared by every GPU:
+#     TTFT(p)        = roofline memory + c1 * roofline compute + c0 + step * [p > 512]
+#     decode step(B) = roofline(B) + c      (experts read under uniform routing)
+MOE_GRAPH_TOKENS = 512
+MOE_SUITE = "vllm-text"
+
+
+@dataclass(frozen=True)
+class MoEFit:
+    ttft_c0_s: float
+    ttft_c1: float
+    ttft_step_s: float
+    decode_c_s: float
+    runs: tuple[str, ...]
+
+
+def _moe_points(results: list[dict]):
+    eff = gpu_efficiency(results)
+    for r in results:
+        if r["suite"] != MOE_SUITE or r.get("tp", 1) != 1 or r["gpu"] not in eff:
+            continue
+        m = load_model(r["model"])
+        if not m.is_moe:
+            continue
+        g, q, e, v = GPUS[r["gpu"]], rf.QUANTIZATIONS[r["quant"]], eff[r["gpu"]], r["result"][r["suite"]]
+        tt = [(t["prompt_len"], t["ttft_s_median"], rf.prefill(g, m, q, t["prompt_len"], 1, eff=e)) for t in v["ttft"]]
+        dec = [
+            (d["batch"], d["decode_step_s"], rf.decode_step(g, m, q, d["batch"], d["decode_context_len"], eff=e))
+            for d in v["decode"] if "decode_step_s" in d
+        ]
+        yield r, tt, dec
+
+
+def moe_fit(results: list[dict] | None = None) -> MoEFit | None:
+    """Least squares over every real-text MoE run: TTFT minus roofline memory time against
+    (1, roofline compute, [p > 512]); the decode constant is the median gap at batch <= 4,
+    where routing touches the fewest experts and the uniform-routing roofline is tightest."""
+    results = load_results() if results is None else results
+    X: list[list[float]] = []
+    y: list[float] = []
+    gaps: list[float] = []
+    ids: list[str] = []
+    for r, tt, dec in _moe_points(results):
+        ids.append(r["id"])
+        for p, meas, pf in tt:
+            X.append([1.0, pf.compute_s, 1.0 if p > MOE_GRAPH_TOKENS else 0.0])
+            y.append(meas - pf.memory_s)
+        gaps += [meas - d.time_s for b, meas, d in dec if b <= 4]
+    if not ids:
+        return None
+    c0, c1, step = _lsq(X, y)
+    return MoEFit(c0, c1, step, statistics.median(gaps), tuple(ids))
+
+
+def _lsq(X: list[list[float]], y: list[float]) -> list[float]:
+    """Ordinary least squares via the normal equations (small, well-conditioned systems)."""
+    n = len(X[0])
+    a = [[sum(r[i] * r[j] for r in X) for j in range(n)] + [sum(r[i] * t for r, t in zip(X, y))] for i in range(n)]
+    for i in range(n):  # Gauss-Jordan
+        piv = max(range(i, n), key=lambda k: abs(a[k][i]))
+        a[i], a[piv] = a[piv], a[i]
+        for k in range(n):
+            if k != i:
+                f = a[k][i] / a[i][i]
+                a[k] = [x - f * z for x, z in zip(a[k], a[i])]
+    return [a[i][n] / a[i][i] for i in range(n)]
+
+
 @dataclass
 class TransferredConfig:
     """Predicted vLLM curves for `model` on `tp` x `gpu`, from a Qwen-7B (gpu, quant) run."""
@@ -88,6 +160,7 @@ class TransferredConfig:
     gpu_memory_utilization: float = rf.DEFAULT_GPU_MEMORY_UTILIZATION
     compile_fallback: bool = False  # the source run needed vLLM's eager compile backend
     engine: str = "vllm"
+    moe: MoEFit | None = None  # MoE models: replaces the dense TTFT and decode corrections
 
     # Same interface as calibration.MeasuredConfig, for the recommender.
     predicted = True
@@ -119,9 +192,15 @@ class TransferredConfig:
         return rf.decode_step(self.gpu, self.model, self.quant, batch, context_len, eff=self.eff, tp=self.tp).time_s
 
     def ttft_s(self, prompt_len: int) -> float:
+        if self.moe:
+            pf = rf.prefill(self.gpu, self.model, self.quant, prompt_len, 1, eff=self.eff, tp=self.tp)
+            jump = self.moe.ttft_step_s if prompt_len > MOE_GRAPH_TOKENS else 0.0
+            return pf.memory_s + self.moe.ttft_c1 * pf.compute_s + self.moe.ttft_c0_s + jump
         return self.fit.ttft_c0_s + self.fit.ttft_c1 * self.roofline_ttft_s(prompt_len)
 
     def decode_step_s(self, batch: int, context_len: int = DECODE_CONTEXT_LEN) -> float:
+        if self.moe:
+            return self.roofline_step_s(batch, context_len) + self.moe.decode_c_s
         return self.fit.decode_a * self.roofline_step_s(batch, context_len) + self.fit.decode_b_s * batch
 
     @property
@@ -177,6 +256,7 @@ def transfer(target: Target, results: list[dict] | None = None) -> TransferredCo
         gpu_memory_utilization=frac,
         compile_fallback=bool(run["result"][run["suite"]].get("compile_fallback")),
         engine=target.engine,
+        moe=moe_fit(results) if load_model(target.model).is_moe else None,
     )
 
 
@@ -195,7 +275,11 @@ def candidate_configs(model: str = DEFAULT_MODEL, results: list[dict] | None = N
     spec = load_model(model)
     configs: list = []
     for engine in ENGINES:
-        measured = measured_configs(results, spec, TP_DEGREES, engine=engine)
+        if spec.is_moe and engine != "vllm":
+            continue  # MoE corrections come from vLLM runs only
+        # An MoE model's offline vllm runs used random-token prompts, which route to too few
+        # experts (step 9): plan it from the MoE-corrected transfer instead.
+        measured = [] if spec.is_moe else measured_configs(results, spec, TP_DEGREES, engine=engine)
         configs += measured
         if model == DEFAULT_MODEL:
             continue
@@ -213,9 +297,14 @@ def candidate_configs(model: str = DEFAULT_MODEL, results: list[dict] | None = N
     return configs
 
 
-def prediction(target: Target, results: list[dict] | None = None) -> dict:
+def prediction(target: Target, results: list[dict] | None = None, suite: str = "vllm") -> dict:
     c = transfer(target, results)
+    extra = {"suite": suite} if suite != "vllm" else {}
+    if c.moe:
+        extra["moe_fit"] = {"runs": list(c.moe.runs), "ttft_c0_s": c.moe.ttft_c0_s, "ttft_c1": c.moe.ttft_c1,
+                            "ttft_step_s": c.moe.ttft_step_s, "decode_c_s": c.moe.decode_c_s}
     return {
+        **extra,
         "model": target.model,
         "gpu": target.gpu,
         "quant": target.quant,
@@ -241,15 +330,27 @@ MOE_TARGETS = (
     Target("OLMoE-1B-7B-Instruct", "A100-80GB", "bf16"),
 )
 MOE_PREDICTIONS = PREDICTIONS.parent / "transfer-moe.json"
-SETS = {"step4": (TARGETS, PREDICTIONS), "moe": (MOE_TARGETS, MOE_PREDICTIONS)}
+# Hold-out check of the MoE correction: setups with no real-text run, predicted from the
+# correction fitted on runs 080-081 and checked against new real-text runs.
+MOE_TEXT_TARGETS = (
+    Target("Qwen3-30B-A3B-Instruct", "H100", "fp8"),
+    Target("Qwen3-30B-A3B-Instruct", "A100-80GB", "bf16"),
+    Target("OLMoE-1B-7B-Instruct", "L4", "bf16"),
+)
+MOE_TEXT_PREDICTIONS = PREDICTIONS.parent / "transfer-moe-text.json"
+SETS = {
+    "step4": (TARGETS, PREDICTIONS, "vllm"),
+    "moe": (MOE_TARGETS, MOE_PREDICTIONS, "vllm"),
+    "moe-text": (MOE_TEXT_TARGETS, MOE_TEXT_PREDICTIONS, MOE_SUITE),
+}
 
 
-def predictions(targets=TARGETS, results: list[dict] | None = None) -> dict:
+def predictions(targets=TARGETS, results: list[dict] | None = None, suite: str = "vllm") -> dict:
     results = load_results() if results is None else results
     return {
         "method": "capacity_planner.transfer: Qwen2.5-7B per-(GPU, quant) fits applied to the target's roofline",
         "decode_context_len": DECODE_CONTEXT_LEN,
-        "predictions": {t.key: prediction(t, results) for t in targets},
+        "predictions": {t.key: prediction(t, results, suite) for t in targets},
     }
 
 
@@ -268,7 +369,7 @@ def _pct(x: float | None) -> str:
 
 
 def measured_run(results: list[dict], p: dict) -> dict | None:
-    runs = latest(results, "vllm", p["model"], p["tp"])
+    runs = latest(results, p.get("suite", "vllm"), p["model"], p["tp"])
     return runs.get((p["gpu"], p["quant"]))
 
 
@@ -296,7 +397,7 @@ def comparison_table(results: list[dict] | None = None, preds: dict | None = Non
                 f"| {p['decode_step_s']['1'] * 1e3:.1f} / – | – | not run yet |"
             )
             continue
-        v = r["result"]["vllm"]
+        v = r["result"][r["suite"]]
         ttft = {str(t["prompt_len"]): t["ttft_s_median"] for t in v["ttft"]}
         step = {str(d["batch"]): d["decode_step_s"] for d in v["decode"] if "decode_step_s" in d}
         kv = v["engine"]["kv_cache_size_tokens"]
@@ -326,7 +427,7 @@ def comparison_table(results: list[dict] | None = None, preds: dict | None = Non
 
 def overhead_gib(run: dict) -> float:
     """Memory budget minus what vLLM logged for weights and KV cache, per GPU."""
-    v = run["result"]["vllm"]
+    v = run["result"][run["suite"]]
     total = float(run["result"]["gpu_info"]["memory.total"]) / 1024
     ls = v["log_summary"]
     return total * v["engine"]["gpu_memory_utilization"] - ls["model_loading_gib"] - ls["available_kv_cache_gib"]
@@ -337,10 +438,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--set", choices=sorted(SETS), default="step4")
     ap.add_argument("--write", action="store_true", help="freeze this set's predictions to its file")
     args = ap.parse_args(argv)
-    targets, path = SETS[args.set]
+    targets, path, suite = SETS[args.set]
     if args.write and path.exists():
         raise SystemExit(f"{path} exists; predictions are frozen once committed")
-    data = predictions(targets)
+    data = predictions(targets, suite=suite)
     if args.write:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, indent=2) + "\n")
@@ -367,7 +468,7 @@ def error_stats(results: list[dict] | None = None, preds: dict | None = None) ->
         if r is None:
             continue
         runs += 1
-        v = r["result"]["vllm"]
+        v = r["result"][r["suite"]]
         meas = {
             "ttft": {str(t["prompt_len"]): t["ttft_s_median"] for t in v["ttft"]},
             "step": {str(d["batch"]): d["decode_step_s"] for d in v["decode"] if "decode_step_s" in d},

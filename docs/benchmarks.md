@@ -536,9 +536,9 @@ Not feasible: A10G vLLM awq-int4 (misses SLO: TTFT 1089 ms at batch 1); L4 vLLM 
 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 37 (89) | 264 (×1.06) | 28.2 (×1.08) | 155,504 | 076-a100-80gb-vllm-qwen3moe30b-bf16 |
-| A100-80GB | SGLang | fp8 | 1 | 2.50 | 0.108 | 0.542 | 43 (96) | 157 (×1.00) | 33.3 (×1.00) | 390,916 | predicted ² from 055-a100-80gb-sglang-fp8 |
-| H100 | vLLM | bf16 | 1 | 3.95 | 0.171 | 0.857 | 13 (107) | 142 (×1.29) | 9.6 (×1.19) | 137,280 | 079-h100-vllm-qwen3moe30b-bf16 |
+| H100 | vLLM | bf16 | 1 | 3.95 | 0.171 | 0.857 | 52 (87) | 245 (×1.29) | 40.0 (×1.19) | 137,567 | predicted ² from 014-h100-vllm-bf16 |
+| H100 | vLLM | fp8 | 1 | 3.95 | 0.171 | 0.857 | 20 (184) | 138 (×1.29) | 15.4 (×1.19) | 441,835 | predicted ² from 017-h100-vllm-fp8 |
+| 2× A100-80GB | vLLM | bf16 | 1 | 5.00 | 0.217 | 1.084 | 35 (125) | 183 (×1.06) | 27.0 (×1.08) | 908,327 | predicted ² from 013-a100-80gb-vllm-bf16 |
 
 ² never run for this model: curves transferred from the named Qwen2.5-7B run (see "Predicting models we never benchmarked" in docs/benchmarks.md).
 
@@ -546,9 +546,9 @@ Not feasible: A10G vLLM awq-int4 (misses SLO: TTFT 1089 ms at batch 1); L4 vLLM 
 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 31 (117) | 114 (×1.21) | 24.0 (×1.36) | 168,323 | predicted ² from 012-a100-40gb-vllm-bf16 |
-| L4 | vLLM | bf16 | 3 | 2.40 | 0.104 | 0.520 | 19 (32) | 340 (×1.28) | 43.9 (×1.01) | 49,488 | 077-l4-vllm-olmoe7b-bf16 |
-| L4 | vLLM | fp8 | 3 | 2.40 | 0.104 | 0.520 | 18 (26) | 223 (×1.28) | 41.0 (×1.01) | 95,355 | predicted ² from 015-l4-vllm-fp8 |
+| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 35 (103) | 159 (×1.21) | 27.0 (×1.36) | 168,323 | predicted ² from 012-a100-40gb-vllm-bf16 |
+| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 18 (168) | 120 (×1.06) | 13.9 (×1.08) | 467,986 | predicted ² from 013-a100-80gb-vllm-bf16 |
+| L4 | vLLM | fp8 | 4 | 3.20 | 0.139 | 0.694 | 11 (24) | 216 (×1.28) | 33.1 (×1.01) | 95,355 | predicted ² from 015-l4-vllm-fp8 |
 
 ² never run for this model: curves transferred from the named Qwen2.5-7B run (see "Predicting models we never benchmarked" in docs/benchmarks.md).
 <!-- END GENERATED: recommend_other_models -->
@@ -861,3 +861,18 @@ before the runs:
 
 Across 25 measured TTFT points and 40 decode-step points, the median |error| is 34% (TTFT) and 51% (decode) for the transfer, against 45% and 43% for the roofline alone.
 <!-- END GENERATED: transfer_check_moe -->
+
+### Random prompts vs real text, and an MoE correction
+
+_Write-up pending the hold-out runs._
+
+Hold-out check of the MoE correction, predictions frozen in `predictions/transfer-moe-text.json`
+before runs 082–084:
+
+<!-- BEGIN GENERATED: transfer_check_moe_text -->
+| Model | GPUs | Quant | KV tokens: predicted / measured | Non-KV overhead GiB: Qwen-7B / measured | TTFT ms at 1024: predicted / measured | TTFT worst error: transfer / roofline | Decode step ms at batch 1: predicted / measured | Decode worst error: transfer / roofline | Run |
+|---|---|---|---:|---:|---:|---:|---:|---:|---|
+| Qwen3-30B-A3B-Instruct | H100 | fp8 | 441,835 / – | – | 31 / – | – | 3.0 / – | – | not run yet |
+| Qwen3-30B-A3B-Instruct | A100-80GB | bf16 | 143,574 / – | – | 78 / – | – | 5.5 / – | – | not run yet |
+| OLMoE-1B-7B-Instruct | L4 | bf16 | 37,251 / – | – | 120 / – | – | 11.8 / – | – | not run yet |
+<!-- END GENERATED: transfer_check_moe_text -->

@@ -148,6 +148,7 @@ SECTIONS = {
     "serve_holdout": lambda: validation.holdout_table(validation.load_results()),
     "transfer_check": lambda: transfer.comparison_table(),
     "transfer_check_moe": lambda: transfer.comparison_table(preds=transfer.load_predictions(transfer.MOE_PREDICTIONS)),
+    "transfer_check_moe_text": lambda: transfer.comparison_table(preds=transfer.load_predictions(transfer.MOE_TEXT_PREDICTIONS)),
     "recommend_other_models": lambda: recommend.other_models_markdown(),
     "serve_check": lambda: serve_check.comparison_table(),
     "engine_comparison": lambda: engines.comparison_table(),

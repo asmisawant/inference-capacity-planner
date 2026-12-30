@@ -17,7 +17,7 @@ GitHub Actions run that produced them; roofline numbers are ideal bounds.
 9. **Mixture-of-experts models**: model expert weights and reads, benchmark with real text, and fit and hold-out-test an MoE correction (done).
 10. **MoE plans under load**: load-test the recommender's MoE answers with real-text prompts, replace the offline MoE safety factors with the serve margins, and stop planning tensor-parallel MoE (done).
 11. **Shared prompt prefixes**: plan prefix caching for a prefix every request shares, load-test it, and detect a saturated replica in the serve calibration (done).
-12. **Bursty arrivals**: plan for requests that come in clumps, and load-test it (in progress).
+12. **Bursty arrivals**: plan for requests that come in clumps, and load-test it (done).
 
 
 ## Rule for numbers
@@ -1232,3 +1232,8 @@ p90 × margin just under the 300 ms target.
 
 Over 2 runs, the median |error| is 20% for p50 TTFT, 6% for p90 TTFT and 7% for TPOT.
 <!-- END GENERATED: serve_burst_holdout -->
+
+**Both held.** p90 TTFT came in within −2% and +10% of the corrected model's frozen predictions,
+and TPOT within 9%. Both met their targets, and p90 × margin covered the measured p90 on both
+(432 vs 377 ms, and 295 vs 204 ms). Neither replica saturated. With both runs in the calibration,
+no margin moves.

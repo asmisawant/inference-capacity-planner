@@ -1,0 +1,55 @@
+name: release
+
+# Publishes to PyPI when a version tag (v0.1.0, ...) is pushed. Uses PyPI trusted publishing:
+# no token is stored here. On pypi.org the project's publisher must name this repository,
+# this workflow (release.yml) and the environment "pypi".
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Tag matches the package version
+        run: |
+          version=$(python -c "import sys; sys.path.insert(0, 'src'); import capacity_planner; print(capacity_planner.__version__)")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match capacity_planner.__version__ $version" >&2
+            exit 1
+          fi
+      - run: pip install -e ".[dev]" build twine
+      - run: pytest -q
+      - run: python -m build
+      - run: twine check --strict dist/*
+      - name: The wheel installs and runs outside the repository
+        run: |
+          python -m venv /tmp/check
+          /tmp/check/bin/pip install dist/*.whl
+          cd /tmp && /tmp/check/bin/capacity-planner recommend --prompt 1024 --output 256 --rps 5 --ttft-ms 500 --tpot-ms 50 --top 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/capacity-planner/
+    permissions:
+      id-token: write  # trusted publishing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3

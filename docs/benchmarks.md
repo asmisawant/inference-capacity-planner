@@ -1038,3 +1038,8 @@ slots, the kind of load where the 2-GPU replica fell behind. Its prediction was 
 
 Over 1 run, the median |error| is 20% for p50 TTFT, 16% for p90 TTFT and 6% for TPOT.
 <!-- END GENERATED: serve_moe_offline_check -->
+
+**It held.** The replica completed 11.85 of 12.5 req/s (95%, where 094 managed 71%) with up to
+175 requests in flight. p90 TTFT was 124 ms against 105 predicted (137 with the margin), and TPOT
+20.7 ms against 19.4, both far inside the targets. One GPU per MoE replica stays the plan. Run 095
+now feeds the serve calibration like the other one-GPU MoE runs; it raised no margin.

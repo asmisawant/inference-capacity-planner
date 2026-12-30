@@ -904,6 +904,48 @@
         "max_num_seqs": 58,
         "prefix": 768
       }
+    },
+    {
+      "id": "101-a100-80gb-serve-qwen7b-bf16-chat-burst",
+      "gpu": "A100-80GB",
+      "suite": "serve",
+      "quant": "bf16",
+      "model": "Qwen2.5-7B-Instruct",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 5.0,
+        "max_num_seqs": 105,
+        "burstiness": 0.25
+      }
+    },
+    {
+      "id": "102-h100-serve-qwen7b-fp8-longctx-burst",
+      "gpu": "H100",
+      "suite": "serve",
+      "quant": "fp8",
+      "model": "Qwen2.5-7B-Instruct",
+      "serve": {
+        "prompt": 2048,
+        "output": 256,
+        "rps": 10.0,
+        "max_num_seqs": 106,
+        "burstiness": 0.25
+      }
+    },
+    {
+      "id": "103-h100-serve-qwen7b-bf16-chat-burst10",
+      "gpu": "H100",
+      "suite": "serve",
+      "quant": "bf16",
+      "model": "Qwen2.5-7B-Instruct",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 5.0,
+        "max_num_seqs": 256,
+        "burstiness": 0.1
+      }
     }
   ]
 }

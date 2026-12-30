@@ -792,6 +792,34 @@
         "rps": 10.0,
         "max_num_seqs": 256
       }
+    },
+    {
+      "id": "093-h100x2-serve-text-qwen3moe30b-fp8-longctx",
+      "gpu": "H100",
+      "suite": "serve-text",
+      "quant": "fp8",
+      "model": "Qwen3-30B-A3B-Instruct",
+      "tp": 2,
+      "serve": {
+        "prompt": 2048,
+        "output": 256,
+        "rps": 10.0,
+        "max_num_seqs": 103
+      }
+    },
+    {
+      "id": "094-h100x2-serve-text-qwen3moe30b-fp8-offline",
+      "gpu": "H100",
+      "suite": "serve-text",
+      "quant": "fp8",
+      "model": "Qwen3-30B-A3B-Instruct",
+      "tp": 2,
+      "serve": {
+        "prompt": 512,
+        "output": 512,
+        "rps": 25.0,
+        "max_num_seqs": 256
+      }
     }
   ]
 }

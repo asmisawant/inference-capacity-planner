@@ -833,6 +833,77 @@
         "rps": 12.5,
         "max_num_seqs": 256
       }
+    },
+    {
+      "id": "096-h100-serve-qwen7b-bf16-longctx-prefix",
+      "gpu": "H100",
+      "suite": "serve",
+      "quant": "bf16",
+      "model": "Qwen2.5-7B-Instruct",
+      "serve": {
+        "prompt": 2048,
+        "output": 256,
+        "rps": 20.0,
+        "max_num_seqs": 168,
+        "prefix": 1536
+      }
+    },
+    {
+      "id": "097-a10g-serve-qwen7b-awq-chat-prefix",
+      "gpu": "A10G",
+      "suite": "serve",
+      "quant": "awq-int4",
+      "model": "Qwen2.5-7B-Instruct",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 5.0,
+        "max_num_seqs": 66,
+        "prefix": 768
+      }
+    },
+    {
+      "id": "098-a100-40gb-serve-qwen7b-bf16-chat-mixed-prefix",
+      "gpu": "A100-40GB",
+      "suite": "serve",
+      "quant": "bf16",
+      "model": "Qwen2.5-7B-Instruct",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 5.0,
+        "max_num_seqs": 135,
+        "range_ratio": 0.5,
+        "prefix": 768
+      }
+    },
+    {
+      "id": "099-l4-serve-qwen7b-awq-chat-prefix-holdout",
+      "gpu": "L4",
+      "suite": "serve",
+      "quant": "awq-int4",
+      "model": "Qwen2.5-7B-Instruct",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 2.5,
+        "max_num_seqs": 43,
+        "prefix": 768
+      }
+    },
+    {
+      "id": "100-a10g-serve-qwen7b-awq-chat-prefix-holdout",
+      "gpu": "A10G",
+      "suite": "serve",
+      "quant": "awq-int4",
+      "model": "Qwen2.5-7B-Instruct",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 2.5,
+        "max_num_seqs": 58,
+        "prefix": 768
+      }
     }
   ]
 }

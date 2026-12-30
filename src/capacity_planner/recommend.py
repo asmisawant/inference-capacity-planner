@@ -26,11 +26,13 @@ measured a 4.0 s p90 TTFT against a 0.23 s prediction.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import math
 import sys
 from dataclasses import dataclass, field
 
 from .calibration import MeasuredConfig, measured_configs
+from . import roofline as rf
 from .roofline import DEFAULT_GPU_MEMORY_UTILIZATION
 from .models import DEFAULT_MODEL, registry
 from .validation import same_setup
@@ -62,6 +64,10 @@ class Workload:
     `lengths` is the joint distribution of (prompt, output) tokens and prompt_len /
     output_len are its (rounded) means, for display; see Workload.uniform, .lognormal and
     .from_pairs.
+
+    `prefix_len` > 0: every prompt starts with the same `prefix_len` tokens (a shared system
+    prompt, say), counted in its length, and the engine caches them (prefix caching): see
+    prefill_s.
     """
 
     prompt_len: int
@@ -70,6 +76,7 @@ class Workload:
     ttft_slo_s: float
     tpot_slo_s: float
     lengths: Lengths = ()
+    prefix_len: int = 0
 
     def __post_init__(self):
         if min(self.prompt_len, self.output_len) < 1 or self.rps <= 0:
@@ -81,6 +88,12 @@ class Workload:
             if min(min(p, o) for p, o, _ in self.lengths) < 1 or min(q for _, _, q in self.lengths) <= 0:
                 raise ValueError("lengths must be positive, with positive probabilities")
             object.__setattr__(self, "lengths", tuple((int(p), int(o), q / total) for p, o, q in self.lengths))
+        if self.prefix_len < 0 or self.prefix_len >= min(p for p, _, _ in self.samples):
+            raise ValueError("the shared prefix must be shorter than every prompt")
+
+    def with_prefix(self, prefix_len: int) -> "Workload":
+        """The same traffic with every prompt's first `prefix_len` tokens shared (and cached)."""
+        return dataclasses.replace(self, prefix_len=int(prefix_len))
 
     # --- constructors for mixed lengths ------------------------------------------
     @classmethod
@@ -91,21 +104,24 @@ class Workload:
         return cls(max(1, round(mp)), max(1, round(mo)), rps, ttft_slo_s, tpot_slo_s, tuple(lengths))
 
     @classmethod
-    def uniform(cls, prompt: int, output: int, ratio: float, rps: float, ttft_slo_s: float, tpot_slo_s: float):
+    def uniform(cls, prompt: int, output: int, ratio: float, rps: float, ttft_slo_s: float, tpot_slo_s: float,
+                prefix: int = 0):
         """Prompt and output lengths independent and uniform over [L (1 - r), L (1 + r)], as
-        `vllm bench serve --dataset-name random --random-range-ratio r` draws them."""
+        `vllm bench serve --dataset-name random --random-range-ratio r` draws them. With a
+        shared `prefix` (`--random-prefix-len`), only the rest of the prompt varies."""
         if not 0 <= ratio < 1:
             raise ValueError("ratio must be in [0, 1)")
         if ratio == 0:
-            return cls(prompt, output, rps, ttft_slo_s, tpot_slo_s)
+            return cls(prompt, output, rps, ttft_slo_s, tpot_slo_s, prefix_len=prefix)
         span = lambda n: (math.floor(n * (1 - ratio)), math.ceil(n * (1 + ratio)))  # noqa: E731
-        (pl, ph), (ol, oh) = span(prompt), span(output)
-        ol = max(ol, 1)
+        (pl, ph), (ol, oh) = span(prompt - prefix), span(output)
+        pl, ol = max(pl, 1), max(ol, 1)
         # integer-uniform on [lo, hi] ~ continuous uniform on [lo - 0.5, hi + 0.5]
         u = lambda lo, hi: lambda f: lo - 0.5 + f * (hi - lo + 1)  # noqa: E731
+        prompts = [prefix + x for x in _quantile_points(u(pl, ph))]
         return cls.from_lengths(
-            _joint(_quantile_points(u(pl, ph)), _quantile_points(u(ol, oh))), rps, ttft_slo_s, tpot_slo_s
-        )
+            _joint(prompts, _quantile_points(u(ol, oh))), rps, ttft_slo_s, tpot_slo_s
+        ).with_prefix(prefix)
 
     @classmethod
     def lognormal(
@@ -152,7 +168,7 @@ class Workload:
         return cls.from_lengths(tuple(cells), rps, ttft_slo_s, tpot_slo_s)
 
     def per_replica(self, rps: float) -> "Workload":
-        return Workload(self.prompt_len, self.output_len, rps, self.ttft_slo_s, self.tpot_slo_s, self.lengths)
+        return dataclasses.replace(self, rps=rps)
 
     # --- moments ---------------------------------------------------------------------
     @property
@@ -174,6 +190,11 @@ class Workload:
     @property
     def mean_seq_len(self) -> float:
         return self.mean_prompt + self.mean_output
+
+    @property
+    def kv_per_request(self) -> float:
+        """Mean KV cache tokens a request holds of its own: a shared prefix is held once."""
+        return self.mean_seq_len - self.prefix_len
 
     @property
     def max_seq_len(self) -> int:
@@ -293,6 +314,7 @@ class Recommendation:
     extrapolated: bool = False  # some requests are longer than the benchmarked context (4096 tokens)
     ttft_margin: float = 1.0  # p90 TTFT safety factor from serve runs (see serve_calibration)
     tpot_margin: float = 1.0  # TPOT safety factor from serve runs; the queue and TPOT target use TPOT x it
+    prefix_caching: bool = False  # the workload has a shared prefix: launch with prefix caching on
 
     @property
     def operating(self) -> OperatingPoint | None:
@@ -317,9 +339,40 @@ def erlang_c(c: int, a: float) -> float:
     return c * b / (c - a * (1 - b))
 
 
+# Prefix caching reuses whole KV blocks: vLLM's are 16 tokens; SGLang's radix cache is per token.
+CACHE_BLOCK = {"vllm": 16, "sglang": 1}
+
+
+def cached_tokens(engine: str, prompt_len: int, prefix_len: int) -> int:
+    """Leading tokens of a prompt found in the prefix cache: the shared prefix, in whole blocks."""
+    block = CACHE_BLOCK.get(engine, 16)
+    return min(prefix_len // block * block, prompt_len - 1)
+
+
+def prefill_s(c: MeasuredConfig, prompt_len: int, cached: int = 0) -> float:
+    """Idle-engine prefill time of a prompt whose first `cached` tokens are in the cache.
+
+    The measured (or transferred) TTFT curve has no cache hits, so a hit is priced as the
+    uncached prompt length whose roofline prefill takes as long: the new tokens' work plus
+    their attention over the cached part and reading its KV. That keeps the curve's fixed
+    costs and shape, which the roofline alone misses."""
+    if cached <= 0:
+        return c.ttft_s(prompt_len)
+    roof = lambda p, s=0: rf.prefill(c.gpu, c.model, c.quant, p, 1, eff=c.eff, tp=c.tp, cached=s).time_s  # noqa: E731
+    target = roof(prompt_len, cached)
+    lo, hi = 1, prompt_len  # smallest uncached length at least as slow (roof is nondecreasing)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if roof(mid) >= target:
+            hi = mid
+        else:
+            lo = mid + 1
+    return c.ttft_s(lo)
+
+
 def prefill_times(c: MeasuredConfig, w: Workload) -> list[float]:
     """Idle-engine prefill time of each prompt length in the workload."""
-    return [c.ttft_s(p) for p, _, _ in w.samples]
+    return [prefill_s(c, p, cached_tokens(c.engine, p, w.prefix_len)) for p, _, _ in w.samples]
 
 
 def _weighted_quantile(values: list[float], weights: list[float], q: float) -> float:
@@ -374,6 +427,7 @@ def evaluate(
         gpus_per_replica=c.tp,
         predicted=c.predicted,
         engine=c.engine,
+        prefix_caching=w.prefix_len > 0,
     )
     if w.max_seq_len > c.model.max_position_embeddings:
         return Recommendation(
@@ -384,8 +438,9 @@ def evaluate(
     # Past the benchmarked context, TTFT and decode follow the roofline's shape from the
     # longest measured points (MeasuredConfig): flagged, not refused.
     base["extrapolated"] = w.max_seq_len > c.max_model_len
-    # KV cache: each slot is budgeted its sequence's full length (mean over the workload).
-    b_max = min(int(c.kv_cache_tokens // w.mean_seq_len), c.max_measured_batch, c.max_num_seqs)
+    # KV cache: each slot is budgeted its sequence's full length (mean over the workload);
+    # a shared prefix is held once.
+    b_max = min(int((c.kv_cache_tokens - w.prefix_len) // w.kv_per_request), c.max_measured_batch, c.max_num_seqs)
     if b_max < 1:
         return Recommendation(feasible=False, reason="one sequence does not fit in the KV cache", **base)
 
@@ -499,7 +554,7 @@ def predict(
     c: MeasuredConfig, w: Workload, max_num_seqs: int, overhead_s: float = 0.0, tpot_margin: float = 1.0
 ) -> QueuePrediction | None:
     """One replica with this max_num_seqs at w.rps (as limited by KV cache and measurements)."""
-    slots = min(max_num_seqs, int(c.kv_cache_tokens // w.mean_seq_len), c.max_measured_batch)
+    slots = min(max_num_seqs, int((c.kv_cache_tokens - w.prefix_len) // w.kv_per_request), c.max_measured_batch)
     return queue_prediction(c, w, slots, w.rps, overhead_s, tpot_margin=tpot_margin) if slots >= 1 else None
 
 
@@ -545,7 +600,8 @@ def serve_runs(results: list[dict], configs: list[MeasuredConfig]) -> list[tuple
         c = by_key.get((r.get("model", DEFAULT_MODEL), SERVE_SUITES[r["suite"]], r["gpu"], r["quant"], r.get("tp", 1)))
         if c is not None:
             s = r["serve"]
-            w = Workload.uniform(s["prompt"], s["output"], s.get("range_ratio", 0.0), s["rps"], 1e9, 1e9)
+            w = Workload.uniform(s["prompt"], s["output"], s.get("range_ratio", 0.0), s["rps"], 1e9, 1e9,
+                                 prefix=s.get("prefix", 0))
             out.append((r, c, w))
     return out
 
@@ -554,6 +610,16 @@ def serve_runs(results: list[dict], configs: list[MeasuredConfig]) -> list[tuple
 # lag arrivals by the drain of the last requests (a ~15 s service time gives run 072 0.90
 # while it kept up); the one run that fell behind (070) completed 0.73. Every other run: >= 0.90.
 KEPT_UP = 0.85
+
+
+def saturated(r: dict) -> bool:
+    """The replica fell behind with every slot full: by Little's law the mean number of
+    requests in the system (completed req/s x mean end-to-end latency) reached max_num_seqs,
+    so requests waited outside the slots for the whole run. Run 097 completed 90% of its
+    load (above KEPT_UP) this way, its queue growing to an 8 s p90 TTFT."""
+    res = r["result"]["serve"]["result"]
+    e2e = res.get("mean_e2el_ms") or res.get("mean_e2e_latency_ms")
+    return bool(e2e) and res["request_throughput"] * e2e / 1e3 >= r["serve"]["max_num_seqs"]
 
 
 def serve_calibration(
@@ -583,12 +649,14 @@ def serve_calibration(
             continue
         runs.append((r, c, w))
     measured = lambda r, k: r["result"]["serve"]["result"][k] / 1e3  # noqa: E731
-    # 1. TPOT margins, from the raw predictions.
+    # 1. TPOT margins, from the raw predictions. A saturated replica ran every slot full, so its
+    # TPOT is compared with the prediction at max_num_seqs, not at the busy batch it never had.
     tpot_ratios = []
     for r, c, w in runs:
         q = predict(c, w, r["serve"]["max_num_seqs"])
         if q is not None:
-            tpot_ratios.append((r["id"], r["gpu"], measured(r, "median_tpot_ms") / q.busy.tpot_s))
+            at = operating_point(c, w, q.slots).tpot_s if saturated(r) else q.busy.tpot_s
+            tpot_ratios.append((r["id"], r["gpu"], measured(r, "median_tpot_ms") / at))
     tpot_by_gpu: dict[str, float] = {}
     for _, gpu, ratio in tpot_ratios:
         tpot_by_gpu[gpu] = max(tpot_by_gpu.get(gpu, 1.0), ratio)
@@ -599,7 +667,7 @@ def serve_calibration(
     for r, c, w in runs:
         res = r["result"]["serve"]["result"]
         q = predict(c, w, r["serve"]["max_num_seqs"])
-        if q is not None and res["request_throughput"] >= KEPT_UP * w.rps:
+        if q is not None and res["request_throughput"] >= KEPT_UP * w.rps and not saturated(r):
             preds.append((r, q))
     if not preds:
         return NO_CALIBRATION
@@ -760,6 +828,7 @@ def describe(w: Workload) -> str:
         (f"{w.prompt_len}-token prompts, {w.output_len}-token outputs, " if w.fixed else
          f"prompts {w.mean_prompt:.0f} tokens on average (CV {w.cv('prompt'):.2f}), outputs "
          f"{w.mean_output:.0f} (CV {w.cv('output'):.2f}), ")
+        + (f"the first {w.prefix_len} prompt tokens shared, " if w.prefix_len else "")
         + f"{w.rps:g} requests/s, "
         f"TTFT ≤ {w.ttft_slo_s * 1e3:g} ms, TPOT ≤ {w.tpot_slo_s * 1e3:g} ms"
     )
@@ -768,10 +837,12 @@ def describe(w: Workload) -> str:
 def engine_args(r: Recommendation) -> str:
     """The recommendation as the engine's own launch settings."""
     if r.engine == "sglang":  # memory fraction: SGLang's default, as benchmarked
-        return f"tp_size={r.gpus_per_replica}, max_running_requests={r.max_num_seqs}, disable_radix_cache"
+        cache = "radix cache on" if r.prefix_caching else "disable_radix_cache"
+        return f"tp_size={r.gpus_per_replica}, max_running_requests={r.max_num_seqs}, {cache}"
     return (
         f"tensor_parallel_size={r.gpus_per_replica}, max_num_seqs={r.max_num_seqs}, "
         f"gpu_memory_utilization={DEFAULT_GPU_MEMORY_UTILIZATION}"
+        + (", enable_prefix_caching=True" if r.prefix_caching else "")
     )
 
 

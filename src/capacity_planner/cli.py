@@ -96,14 +96,16 @@ def read_length_pairs(path: str) -> list[tuple[int, int]]:
 def workload(a: argparse.Namespace) -> Workload:
     slo = dict(rps=a.rps, ttft_slo_s=a.ttft_ms / 1e3, tpot_slo_s=a.tpot_ms / 1e3)
     if a.lengths:
-        return Workload.from_pairs(read_length_pairs(a.lengths), **slo)
-    if a.prompt is None or a.output is None:
+        w = Workload.from_pairs(read_length_pairs(a.lengths), **slo)
+    elif a.prompt is None or a.output is None:
         raise ValueError("give --prompt and --output (means, with an optional spread), or --lengths FILE")
-    if a.range_ratio:
-        return Workload.uniform(a.prompt, a.output, a.range_ratio, **slo)
-    if a.prompt_cv or a.output_cv:
-        return Workload.lognormal(a.prompt, a.prompt_cv, a.output, a.output_cv, **slo)
-    return Workload(a.prompt, a.output, **slo)
+    elif a.range_ratio:
+        return Workload.uniform(a.prompt, a.output, a.range_ratio, **slo, prefix=a.prefix_len)
+    elif a.prompt_cv or a.output_cv:
+        w = Workload.lognormal(a.prompt, a.prompt_cv, a.output, a.output_cv, **slo)
+    else:
+        w = Workload(a.prompt, a.output, **slo)
+    return w.with_prefix(a.prefix_len) if a.prefix_len else w
 
 
 def cmd_recommend(a: argparse.Namespace) -> int:
@@ -123,6 +125,7 @@ def cmd_recommend(a: argparse.Namespace) -> int:
                 "workload": {
                     "prompt_tokens_mean": round(w.mean_prompt, 1), "output_tokens_mean": round(w.mean_output, 1),
                     "prompt_tokens_cv": round(w.cv("prompt"), 3), "output_tokens_cv": round(w.cv("output"), 3),
+                    "shared_prefix_tokens": w.prefix_len,
                     "requests_per_s": w.rps, "ttft_p90_target_ms": a.ttft_ms, "tpot_target_ms": a.tpot_ms,
                 },
                 "recommendations": [as_dict(r, w) for r in recs],
@@ -199,6 +202,9 @@ def parser() -> argparse.ArgumentParser:
                    help="log-normal prompt lengths with this coefficient of variation (std / mean)")
     r.add_argument("--output-cv", type=float, default=0.0, metavar="CV",
                    help="log-normal output lengths with this coefficient of variation")
+    r.add_argument("--prefix-len", type=int, default=0, metavar="N",
+                   help="the first N prompt tokens are the same in every request (a shared system prompt), "
+                   "served with prefix caching on")
     r.add_argument("--rps", type=float, required=True, help="requests per second, all replicas together")
     r.add_argument("--ttft-ms", type=float, required=True, help="p90 time-to-first-token target")
     r.add_argument("--tpot-ms", type=float, required=True, help="time-per-output-token target")

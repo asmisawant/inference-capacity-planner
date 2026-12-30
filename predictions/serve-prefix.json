@@ -1,0 +1,118 @@
+{
+  "method": "capacity_planner.serve_check: recommender output for one replica at its share of the load",
+  "serving_overhead_s": 0.03664256956871225,
+  "predictions": {
+    "Qwen2.5-7B-Instruct|Long-context interactive|H100|bf16|tp1|prefix1536": {
+      "model": "Qwen2.5-7B-Instruct",
+      "gpu": "H100",
+      "quant": "bf16",
+      "tp": 1,
+      "workload": "Long-context interactive",
+      "slo": {
+        "ttft_p90_s": 0.3,
+        "tpot_s": 0.03
+      },
+      "total_rps": 20,
+      "replicas": 1,
+      "curves": "014-h100-vllm-bf16",
+      "serve": {
+        "prompt": 2048,
+        "output": 256,
+        "rps": 20.0,
+        "max_num_seqs": 168,
+        "prefix": 1536
+      },
+      "ttft_p50_s": 0.06583371296050516,
+      "ttft_p90_s": 0.10216193482326184,
+      "ttft_margin": 1.3122371001942286,
+      "tpot_s": 0.014280759351245002,
+      "busy_batch": 74,
+      "tpot_margin": 1.1931937194652025,
+      "with_tpot_margin": {
+        "ttft_p90_s": 0.11706749763027796,
+        "tpot_s": 0.022893263449237627,
+        "utilization": 0.7008639151687612
+      },
+      "no_cache_baseline": null,
+      "replicas_without_cache": 3
+    },
+    "Qwen2.5-7B-Instruct|Chat assistant|A10G|awq-int4|tp1|prefix768": {
+      "model": "Qwen2.5-7B-Instruct",
+      "gpu": "A10G",
+      "quant": "awq-int4",
+      "tp": 1,
+      "workload": "Chat assistant",
+      "slo": {
+        "ttft_p90_s": 0.5,
+        "tpot_s": 0.05
+      },
+      "total_rps": 5,
+      "replicas": 1,
+      "curves": "019-a10g-vllm-awq-int4",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 5.0,
+        "max_num_seqs": 66,
+        "prefix": 768
+      },
+      "ttft_p50_s": 0.12209659893426619,
+      "ttft_p90_s": 0.20654868357038197,
+      "ttft_margin": 1.0546181914381494,
+      "tpot_s": 0.024381678385411432,
+      "busy_batch": 32,
+      "no_cache_baseline": null,
+      "replicas_without_cache": 4
+    },
+    "Qwen2.5-7B-Instruct|Chat assistant|A100-40GB|bf16|tp1|mixed0.5|prefix768": {
+      "model": "Qwen2.5-7B-Instruct",
+      "gpu": "A100-40GB",
+      "quant": "bf16",
+      "tp": 1,
+      "workload": "Chat assistant",
+      "slo": {
+        "ttft_p90_s": 0.5,
+        "tpot_s": 0.05
+      },
+      "total_rps": 5,
+      "replicas": 1,
+      "curves": "012-a100-40gb-vllm-bf16",
+      "serve": {
+        "prompt": 1024,
+        "output": 256,
+        "rps": 5.0,
+        "max_num_seqs": 135,
+        "range_ratio": 0.5,
+        "prefix": 768
+      },
+      "ttft_p50_s": 0.08419079157570865,
+      "ttft_p90_s": 0.10154700519646509,
+      "ttft_margin": 1.251106911281998,
+      "tpot_s": 0.015820466937600638,
+      "busy_batch": 21,
+      "tpot_margin": 1.3614613496747598,
+      "with_tpot_margin": {
+        "ttft_p90_s": 0.10422855338978838,
+        "tpot_s": 0.02445503611331319,
+        "utilization": 0.23339782663817757
+      },
+      "lengths": {
+        "prompt_mean": 1024.0,
+        "prompt_cv": 0.07202769107260068,
+        "output_mean": 256.0,
+        "output_cv": 0.2881107642904027
+      },
+      "fixed_length_baseline": {
+        "ttft_p50_s": 0.12600854890832933,
+        "ttft_p90_s": 0.22461549514564208,
+        "tpot_s": 0.022032046480321824
+      },
+      "no_cache_baseline": {
+        "ttft_p50_s": 0.13018036069931008,
+        "ttft_p90_s": 0.2247528693940006,
+        "tpot_s": 0.02203739063870424
+      },
+      "replicas_without_cache": 1
+    }
+  }
+}

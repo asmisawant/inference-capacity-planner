@@ -190,23 +190,31 @@ def prefill(
     kv_dtype: str = "bf16",
     eff: Efficiency = IDEAL,
     tp: int = 1,
+    cached: int = 0,
 ) -> PhaseEstimate:
     """Process `batch_size` prompts of `prompt_len` tokens and emit one token each.
 
     FLOPs: 2 * decoder linear params per prompt token, lm_head for the last token
     only, and causal attention sum_{i=1..T} 4*L*d*i = 2*L*d*T*(T+1).
     Bytes: read all weights once, write T tokens of KV per prompt.
+    With `cached` leading tokens already in the KV cache (prefix caching), only the
+    T - cached new tokens go through the linear layers and are written; their attention
+    still covers the whole prompt (sum over i = cached+1..T), and the cached KV is read.
     With tensor parallelism (tp GPUs) each GPU does 1/tp of the FLOPs and weight bytes,
     plus the all-reduces (see allreduce_s). Times are per GPU, i.e. wall-clock.
     """
     if prompt_len <= 0 or batch_size <= 0:
         raise ValueError("prompt_len and batch_size must be positive")
+    if not 0 <= cached < prompt_len:
+        raise ValueError("cached must be in [0, prompt_len)")
     _check_tp(gpu, tp)
-    T, B = prompt_len, batch_size
-    linear = B * (2.0 * model.active_linear_params * T + 2.0 * model.vocab_size * model.hidden_size) / tp
-    attention = B * 2.0 * model.num_layers * model.q_dim * T * (T + 1) / tp
-    bytes_moved = streamed_weight_bytes(model, quant, B * T) / tp + B * T * model.kv_bytes_per_token(kv_dtype, tp)
-    return _phase(gpu, quant, linear, attention, bytes_moved, eff, allreduce_s(gpu, model, B * T, tp))
+    T, B, S = prompt_len, batch_size, cached
+    N = T - S  # new tokens
+    linear = B * (2.0 * model.active_linear_params * N + 2.0 * model.vocab_size * model.hidden_size) / tp
+    attention = B * 2.0 * model.num_layers * model.q_dim * (T * (T + 1) - S * (S + 1)) / tp
+    kv = model.kv_bytes_per_token(kv_dtype, tp)
+    bytes_moved = streamed_weight_bytes(model, quant, B * N) / tp + B * N * kv + B * S * kv
+    return _phase(gpu, quant, linear, attention, bytes_moved, eff, allreduce_s(gpu, model, B * N, tp))
 
 
 def ttft_s(

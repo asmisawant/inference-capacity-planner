@@ -81,20 +81,25 @@ def text_dataset(model: str, prompt: int, output: int, num_prompts: int, range_r
 
 
 def bench(model: str, prompt: int, output: int, num_prompts: int, rps: float, out_dir: str, name: str,
-          range_ratio: float = 0.0, text: bool = False) -> dict:
+          range_ratio: float = 0.0, text: bool = False, prefix: int = 0, seed: int = 0) -> dict:
     """vLLM's load tool: lengths uniform in [L (1 - r), L (1 + r)] (0: fixed). With text,
-    prompts are real text (text_dataset) instead of random token ids."""
+    prompts are real text (text_dataset) instead of random token ids. With a prefix, every
+    prompt is the same `prefix` random tokens followed by its own prompt - prefix (spread by r)."""
     if text:
+        if prefix:
+            raise ValueError("shared prefixes are wired for random prompts only")
         data = ["--dataset-name", "custom", "--skip-chat-template", "--custom-output-len", "-1",
                 "--dataset-path", text_dataset(model, prompt, output, num_prompts, range_ratio, out_dir)]
     else:
-        data = ["--dataset-name", "random", "--random-input-len", str(prompt), "--random-output-len", str(output),
-                "--random-range-ratio", str(range_ratio)]
+        data = ["--dataset-name", "random", "--random-input-len", str(prompt - prefix),
+                "--random-output-len", str(output), "--random-range-ratio", str(range_ratio)]
+        if prefix:
+            data += ["--random-prefix-len", str(prefix)]
     cmd = [
         "vllm", "bench", "serve",
         "--backend", "vllm", "--model", model, "--port", str(PORT),
         *data, "--num-prompts", str(num_prompts), "--request-rate", str(rps),
-        "--ignore-eos", "--seed", "0", "--disable-tqdm",
+        "--ignore-eos", "--seed", str(seed), "--disable-tqdm",
         "--percentile-metrics", "ttft,tpot,itl,e2el", "--metric-percentiles", "50,90,99",
         "--save-result", "--save-detailed", "--result-dir", out_dir, "--result-filename", name,
     ]
@@ -150,6 +155,8 @@ def main() -> None:
     ap.add_argument("--rps", type=float, required=True)
     ap.add_argument("--range-ratio", type=float, default=0.0, help="lengths uniform in [L (1 - r), L (1 + r)]")
     ap.add_argument("--prompts", choices=("random", "text"), default="random", help="text: real-text prompts (vLLM only)")
+    ap.add_argument("--prefix-len", type=int, default=0,
+                    help="leading prompt tokens shared by every request, with prefix caching on (vLLM, random prompts)")
     ap.add_argument("--duration-s", type=float, default=120, help="target length of the measured load")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
@@ -159,12 +166,13 @@ def main() -> None:
         serve = [
             "vllm", "serve", model, "--port", str(PORT), "--max-model-len", str(MAX_MODEL_LEN),
             "--max-num-seqs", str(args.max_num_seqs), "--gpu-memory-utilization", "0.92",
-            "--no-enable-prefix-caching", "--seed", "0", "--tensor-parallel-size", str(args.tp),
+            "--enable-prefix-caching" if args.prefix_len else "--no-enable-prefix-caching",
+            "--seed", "0", "--tensor-parallel-size", str(args.tp),
         ]
-        load = functools.partial(bench, text=args.prompts == "text")
+        load = functools.partial(bench, text=args.prompts == "text", prefix=args.prefix_len)
     else:
-        if args.prompts == "text":
-            raise SystemExit("real-text prompts are wired for vLLM only")  # same request settings as bench/sglang_bench.py; memory fraction is SGLang's default
+        if args.prompts == "text" or args.prefix_len:
+            raise SystemExit("real-text prompts and shared prefixes are wired for vLLM only")  # same request settings as bench/sglang_bench.py; memory fraction is SGLang's default
         serve = [
             sys.executable, "-m", "sglang.launch_server", "--model-path", model, "--port", str(PORT),
             "--context-length", str(MAX_MODEL_LEN), "--max-running-requests", str(args.max_num_seqs),
@@ -181,13 +189,18 @@ def main() -> None:
         wait_healthy(proc)
         num_prompts = max(100, min(3000, round(args.rps * args.duration_s)))
         with tempfile.TemporaryDirectory() as tmp:
-            # Warm-up at the same rate, not recorded: CUDA graphs, allocator, first requests.
-            load(model, args.prompt, args.output, min(50, num_prompts), args.rps, tmp, "warmup.json", args.range_ratio)
+            # Warm-up at the same rate, not recorded: CUDA graphs, allocator, first requests. With
+            # prefix caching on, the warm-up draws other prompts (seed 1), or the measured run would
+            # find its first 50 prompts whole in the cache; the shared prefix differs too, so the
+            # measured run starts with it uncached, as a fresh replica would.
+            warm = {"seed": 1} if args.prefix_len else {}
+            load(model, args.prompt, args.output, min(50, num_prompts), args.rps, tmp, "warmup.json", args.range_ratio, **warm)
             result = load(model, args.prompt, args.output, num_prompts, args.rps, tmp, "result.json", args.range_ratio)
         out = {
             "server": {"engine": args.engine, "cmd": serve[1:], "max_num_seqs": args.max_num_seqs},
             "load": {
                 "prompt_len": args.prompt, "output_len": args.output, "range_ratio": args.range_ratio,
+                "prefix_len": args.prefix_len,
                 "prompts": args.prompts,
                 "request_rate": args.rps,
                 "num_prompts": num_prompts, "arrivals": "poisson",

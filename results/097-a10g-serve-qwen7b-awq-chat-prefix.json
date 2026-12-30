@@ -1,0 +1,145 @@
+{
+  "cost_usd_upper_bound": 0.10284771227484726,
+  "finished_at": "2026-12-30T20:58:36+00:00",
+  "git_sha": "fd2f4ddf2c4cca13fc48f856d91bdc9afd4e3715",
+  "github_run_url": "https://github.com/asmisawant/inference-capacity-planner/actions/runs/52837649383",
+  "gpu": "A10G",
+  "gpu_call_s": 292.08604723499997,
+  "id": "097-a10g-serve-qwen7b-awq-chat-prefix",
+  "modal_gpu": "A10G",
+  "model": "Qwen2.5-7B-Instruct",
+  "model_revision": "b25037543e9394b818fdfca67ab2a00ecc7dd641",
+  "price_per_hour": 1.1,
+  "quant": "awq-int4",
+  "reached_modal": true,
+  "result": {
+    "gpu_info": {
+      "clocks.max.memory": "6251",
+      "clocks.max.sm": "1695",
+      "driver_version": "620.70.10",
+      "memory.total": "23028",
+      "name": "NVIDIA A10",
+      "power.limit": "150.00"
+    },
+    "serve": {
+      "load": {
+        "arrivals": "poisson",
+        "num_prompts": 600,
+        "output_len": 256,
+        "prefix_len": 768,
+        "prompt_len": 1024,
+        "prompts": "random",
+        "range_ratio": 0.0,
+        "request_rate": 5.0
+      },
+      "log_summary": {
+        "available_kv_cache_gib": 13.65,
+        "kv_cache_size_tokens": 255568,
+        "model_loading_gib": 5.29,
+        "prefix_cache_hit_rate_pct": {
+          "last": 74.9,
+          "max": 74.9,
+          "samples": 17
+        }
+      },
+      "result": {
+        "backend": "vllm",
+        "burstiness": 1.0,
+        "completed": 600,
+        "date": "20261230-205832",
+        "duration": 132.90150015000003,
+        "endpoint_type": "vllm",
+        "failed": 0,
+        "label": null,
+        "length_stats": {
+          "output": {
+            "cv": 0.0,
+            "max": 256,
+            "mean": 256.0,
+            "min": 256
+          },
+          "prompt": {
+            "cv": 0.0,
+            "max": 1024,
+            "mean": 1024.0,
+            "min": 1024
+          }
+        },
+        "max_concurrency": null,
+        "max_concurrent_requests": 115,
+        "max_output_tokens_per_s": 2119.0,
+        "mean_e2el_ms": 16908.184172248333,
+        "mean_itl_ms": 50.86109405503269,
+        "mean_tpot_ms": 50.86109405503267,
+        "mean_ttft_ms": 3938.605188215,
+        "median_e2el_ms": 17164.212129499985,
+        "median_itl_ms": 34.52372099999934,
+        "median_tpot_ms": 55.81365608235296,
+        "median_ttft_ms": 3137.8532955000082,
+        "model_id": "Qwen/Qwen2.5-7B-Instruct-AWQ",
+        "num_prompts": 600,
+        "output_throughput": 1155.74316186528,
+        "p50_e2el_ms": 17164.212129499985,
+        "p50_itl_ms": 34.52372099999934,
+        "p50_tpot_ms": 55.81365608235296,
+        "p50_ttft_ms": 3137.8532955000082,
+        "p90_e2el_ms": 21991.825188900028,
+        "p90_itl_ms": 130.21970289999274,
+        "p90_tpot_ms": 56.57331317882357,
+        "p90_ttft_ms": 8350.097912800016,
+        "p99_e2el_ms": 23258.698345960027,
+        "p99_itl_ms": 182.63876772001717,
+        "p99_tpot_ms": 56.924253817882395,
+        "p99_ttft_ms": 10040.77660063997,
+        "request_goodput": null,
+        "request_rate": 5.0,
+        "request_throughput": 4.51462172603625,
+        "rtfx": 0.0,
+        "std_e2el_ms": 4398.1036077313665,
+        "std_itl_ms": 44.51899660700645,
+        "std_tpot_ms": 9.549414618582764,
+        "std_ttft_ms": 3286.7413784287787,
+        "tokenizer_id": "Qwen/Qwen2.5-7B-Instruct-AWQ",
+        "total_input_tokens": 614400,
+        "total_output_tokens": 153600,
+        "total_token_throughput": 5778.715809326399
+      },
+      "server": {
+        "cmd": [
+          "serve",
+          "Qwen/Qwen2.5-7B-Instruct-AWQ",
+          "--port",
+          "8000",
+          "--max-model-len",
+          "4096",
+          "--max-num-seqs",
+          "66",
+          "--gpu-memory-utilization",
+          "0.92",
+          "--enable-prefix-caching",
+          "--seed",
+          "0",
+          "--tensor-parallel-size",
+          "1",
+          "--revision",
+          "b25037543e9394b818fdfca67ab2a00ecc7dd641"
+        ],
+        "engine": "vllm",
+        "max_num_seqs": 66
+      }
+    }
+  },
+  "serve": {
+    "max_num_seqs": 66,
+    "output": 256,
+    "prefix": 768,
+    "prompt": 1024,
+    "rps": 5
+  },
+  "start_attempts": 1,
+  "started_at": "2026-12-30T20:53:30+00:00",
+  "status": "ok",
+  "suite": "serve",
+  "tp": 1,
+  "wall_s": 305.99319354500005
+}

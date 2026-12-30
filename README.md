@@ -14,11 +14,13 @@ recommends:
 
 Its predictions come from a roofline model of each GPU, corrected with real benchmarks:
 vLLM and SGLang runs on five GPUs, and load tests of the recommendations themselves. Every
-number below is generated from those runs (see [Rule for numbers](#rule-for-numbers)).
+number below is generated from those runs (see [Rule for numbers](https://github.com/asmisawant/inference-capacity-planner#rule-for-numbers)).
 
 ## Install
 
 ```bash
+pip install capacity-planner
+# or the latest from GitHub
 pip install git+https://github.com/asmisawant/inference-capacity-planner
 ```
 
@@ -91,7 +93,7 @@ capacity-planner gpus     # GPU specs and prices
 <!-- END GENERATED: accuracy_summary -->
 
 All predictions in those checks were committed before the GPU runs that tested them. The
-[benchmark log](docs/benchmarks.md) has every table, run link and miss.
+[benchmark log](https://github.com/asmisawant/inference-capacity-planner/blob/main/docs/benchmarks.md) has every table, run link and miss.
 
 ## How it works
 
@@ -123,7 +125,7 @@ All predictions in those checks were committed before the GPU runs that tested t
 - **Models:** decoder-only transformers, dense or mixture-of-experts (Mixtral, Qwen-MoE,
   OLMoE, Granite-MoE). MoE plans are vLLM-only and use one GPU per replica: splitting an
   MoE model across GPUs ran far slower than modelled (steps 9–10 in
-  [docs/benchmarks.md](docs/benchmarks.md)). DeepSeek-style latent attention, natively MXFP4 checkpoints
+  [docs/benchmarks.md](https://github.com/asmisawant/inference-capacity-planner/blob/main/docs/benchmarks.md)). DeepSeek-style latent attention, natively MXFP4 checkpoints
   (gpt-oss) and multimodal configs are refused, not guessed.
 - **Traffic:** random (Poisson) or bursty (`--burstiness`) arrivals with fixed or mixed prompt
   and output lengths. Load that varies over the day is planned at the peak rate you give.
@@ -134,7 +136,7 @@ All predictions in those checks were committed before the GPU runs that tested t
 
 ## Rule for numbers
 
-Every number in this README and in [docs/benchmarks.md](docs/benchmarks.md) comes from
+Every number in this README and in [docs/benchmarks.md](https://github.com/asmisawant/inference-capacity-planner/blob/main/docs/benchmarks.md) comes from
 something we ran or derived. The sections between `GENERATED` markers are written by
 `python -m capacity_planner.report --update-readme` from the code and `results/`, and
 `tests/test_readme.py` fails if they drift.

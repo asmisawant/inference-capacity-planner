@@ -81,3 +81,16 @@ def test_traffic_shapes(capsys, tmp_path):
     bad.write_text("a,b\n1,2\n")
     rc, _, err = run(capsys, *base, "--lengths", str(bad))
     assert rc == 2 and "none of" in err
+
+
+def test_version(capsys):
+    from pathlib import Path
+
+    from capacity_planner import __version__
+
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--version"])
+    assert e.value.code == 0 and capsys.readouterr().out.strip() == f"capacity-planner {__version__}"
+    tomllib = pytest.importorskip("tomllib")  # Python 3.11+
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
+    assert "version" in project["dynamic"] and project["name"] == "capacity-planner"

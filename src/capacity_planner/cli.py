@@ -189,6 +189,9 @@ def parser() -> argparse.ArgumentParser:
         prog="capacity-planner", description=__doc__.splitlines()[0],
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    from . import __version__
+
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("recommend", help="cheapest GPU + serving config that meets the targets")
     r.add_argument("--model", default=DEFAULT_MODEL, help="Hugging Face repo id or a benchmarked model's name")

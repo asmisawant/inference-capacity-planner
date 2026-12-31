@@ -12,7 +12,7 @@ benchmarks rather than guesses.
 pip install capacity-planner
 capacity-planner recommend --model Qwen/Qwen2.5-7B-Instruct --prompt 1024 --output 256 \
   --rps 5 --ttft-ms 500 --tpot-ms 50
-# Recommended: 1 x A100-40GB, vLLM 0.30.0, quant=bf16, max_num_seqs=76 ... $2.10/hr
+# Recommended: 1 x A100-40GB, vLLM 0.30.0, quant=bf16, max_num_seqs=76 ... $2.19/hr
 ```
 
 Give it a model, your traffic (requests per second, prompt and output lengths) and your
@@ -35,8 +35,8 @@ The planner is tested the way you'd test a forecast: for each check, its predict
 to git first, then a real load test ran on Modal and was compared against it. What that found is in the
 [benchmark log](https://github.com/asmisawant/inference-capacity-planner/blob/main/docs/benchmarks.md),
 misses included; the [launch post](https://github.com/asmisawant/inference-capacity-planner/blob/main/docs/launch-post.md)
-summarizes the surprises (random-token benchmarks understate mixture-of-experts cost, and
-splitting one across two GPUs made it slower). The accuracy summary below is generated from
+summarizes the surprises (random-token benchmarks can understate mixture-of-experts cost, and
+splitting one such model across two GPUs made it slower). The accuracy summary below is generated from
 those runs.
 
 ## Install
@@ -59,13 +59,13 @@ Qwen2.5-7B-Instruct: 1024-token prompts, 256-token outputs, 5 requests/s, TTFT �
 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 48 (76) | 291 (×1.25) | 37.1 (×1.28) | 360,528 | 012-a100-40gb-vllm-bf16 |
-| A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 28 (97) | 250 (×1.00) | 21.2 (×1.00) | 956,292 | 052-a100-80gb-sglang-bf16 |
-| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 29 (99) | 250 (×1.17) | 22.1 (×1.13) | 1,045,408 | 013-a100-80gb-vllm-bf16 |
+| A100-40GB | vLLM | bf16 | 1 | 2.19 | 0.095 | 0.475 | 48 (76) | 291 (×1.25) | 37.1 (×1.28) | 360,528 | 012-a100-40gb-vllm-bf16 |
+| A100-80GB | SGLang | bf16 | 1 | 2.69 | 0.117 | 0.584 | 28 (97) | 250 (×1.00) | 21.2 (×1.00) | 956,292 | 052-a100-80gb-sglang-bf16 |
+| A100-80GB | vLLM | bf16 | 1 | 2.69 | 0.117 | 0.584 | 29 (99) | 250 (×1.17) | 22.1 (×1.13) | 1,045,408 | 013-a100-80gb-vllm-bf16 |
 
 Not feasible: L4 SGLang bf16 (misses SLO: TPOT 68.3 ms at batch 1); L4 vLLM bf16 (misses SLO: TPOT 59.0 ms at batch 1).
 
-Recommended: 1 x A100-40GB, vLLM 0.30.0, quant=bf16, tensor_parallel_size=1, max_num_seqs=76, gpu_memory_utilization=0.92; KV cache 360,528 tokens/replica; $2.10/hr, $0.091 per 1M tokens
+Recommended: 1 x A100-40GB, vLLM 0.30.0, quant=bf16, tensor_parallel_size=1, max_num_seqs=76, gpu_memory_utilization=0.92; KV cache 360,528 tokens/replica; $2.19/hr, $0.095 per 1M tokens
 ```
 <!-- END GENERATED: quickstart -->
 

@@ -28,7 +28,7 @@ REQUESTS = ROOT / "bench" / "requests.json"
 RESULTS = ROOT / "results"
 LEDGER = RESULTS / "ledger.jsonl"
 
-# vllm-text: the vllm suite with prompts cut from real English text instead of random token
+# vllm-text: the vllm suite with prompts cut from English text instead of random token
 # ids, so a mixture-of-experts router sees the input it was trained on (step 9).
 SUITES = ("micro", "vllm", "vllm-text", "serve", "serve-text", "sglang", "sglang-serve")
 SERVE_SUITES = ("serve", "serve-text", "sglang-serve")

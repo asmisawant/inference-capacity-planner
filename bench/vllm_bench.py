@@ -13,7 +13,7 @@ per-step decode time comes from two runs with different output lengths:
     decode_step = (span_long - span_short) / (long - short)
 where span = first request queued -> last token. Prompts are random token ids and prefix caching is off, so nothing is cached
 between requests. With --prompts text, prompts are instead windows at random offsets into
-real English text (TINY_STORIES, pinned): a mixture-of-experts router spreads real text over
+English text (TINY_STORIES, pinned): a mixture-of-experts router spreads English text over
 its experts the way it was trained to, and random ids may not.
 """
 

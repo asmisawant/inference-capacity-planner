@@ -15,10 +15,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# Modal's per-second prices, as quoted from modal.com/pricing in search results on
-# 2026-10-19. modal.com is blocked from the dev sandbox, so these could not be
-# read from the page directly: check them against https://modal.com/pricing.
-MODAL_PRICE_SOURCE = "https://modal.com/pricing (quoted via search, 2026-10-19; unverified)"
+# Modal's base per-second prices, read from https://modal.com/pricing on 2026-12-31.
+# Region selection and non-preemptible execution cost extra and aren't included.
+MODAL_PRICE_SOURCE = "https://modal.com/pricing (read 2026-12-31)"
 
 
 @dataclass(frozen=True)
@@ -71,7 +70,7 @@ GPUS: dict[str, GPUSpec] = {
         bf16_tflops=121,  # datasheet: 242 with sparsity
         fp8_tflops=242.5,  # datasheet: 485 with sparsity
         int8_tops=242.5,  # datasheet: 485 with sparsity
-        price_per_hour=_per_second_to_hour(0.000222),
+        price_per_hour=_per_second_to_hour(0.000206),
         modal_gpu="L4",
         spec_source="https://www.nvidia.com/en-us/data-center/l4/ (L4 datasheet)",
     ),
@@ -82,10 +81,9 @@ GPUS: dict[str, GPUSpec] = {
         bf16_tflops=125,  # datasheet: 250 with sparsity
         fp8_tflops=None,  # Ampere: no FP8 tensor cores
         int8_tops=250,  # datasheet: 500 with sparsity
-        price_per_hour=1.10,
+        price_per_hour=_per_second_to_hour(0.000275),  # listed as "A10"
         modal_gpu="A10G",
         spec_source="https://www.nvidia.com/en-us/data-center/products/a10-gpu/ (A10 datasheet)",
-        price_source="Modal blog GPU table, Jan 2025, via search (unverified)",
         notes=(
             "Modal's gpu='A10G' runs on an NVIDIA A10 (nvidia-smi, runs 007/011/019), so the "
             "spec is the A10 datasheet. It replaced a third-party A10G figure of 70 BF16 "
@@ -99,7 +97,7 @@ GPUS: dict[str, GPUSpec] = {
         bf16_tflops=312,
         fp8_tflops=None,  # Ampere: no FP8 tensor cores
         int8_tops=624,
-        price_per_hour=_per_second_to_hour(0.000583),
+        price_per_hour=_per_second_to_hour(0.000608),
         modal_gpu="A100-40GB",
         spec_source="https://www.nvidia.com/en-us/data-center/a100/ (A100 SXM datasheet)",
         notes=("Assumes Modal's A100s are SXM parts.",),
@@ -112,7 +110,7 @@ GPUS: dict[str, GPUSpec] = {
         bf16_tflops=312,
         fp8_tflops=None,
         int8_tops=624,
-        price_per_hour=_per_second_to_hour(0.000694),
+        price_per_hour=_per_second_to_hour(0.000747),
         modal_gpu="A100-80GB",
         spec_source="https://www.nvidia.com/en-us/data-center/a100/ (A100 SXM datasheet)",
         notes=("Assumes Modal's A100s are SXM parts.",),
@@ -125,7 +123,7 @@ GPUS: dict[str, GPUSpec] = {
         bf16_tflops=989.4,  # datasheet: 1,979 with sparsity
         fp8_tflops=1978.9,  # datasheet: 3,958 with sparsity
         int8_tops=1978.9,
-        price_per_hour=_per_second_to_hour(0.001097),
+        price_per_hour=_per_second_to_hour(0.001192),
         modal_gpu="H100!",  # "!" stops Modal upgrading the request to an H200
         spec_source="https://www.nvidia.com/en-us/data-center/h100/ (H100 SXM datasheet)",
         notes=("Assumes Modal's H100 is the SXM part.",),

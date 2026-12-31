@@ -39,7 +39,7 @@ Source of each value: `src/capacity_planner/gpus.py`. TFLOPS are dense (no 2:4 s
 <!-- END GENERATED: gpu_table -->
 
 Caveats on the inputs:
-- **Prices** are Modal's per-second on-demand rates read from [modal.com/pricing](https://modal.com/pricing) on 2026-12-31. They are base rates: choosing a region or non-preemptible execution costs more. Every plan and cost below uses them, with two exceptions: tables of measured runs, and the spend total, keep the rate in force when each run was made, and dollar figures quoted in the text of steps 9–10 are at the earlier rates (H100 at $3.95/hr).
+- **Prices** are Modal's per-second on-demand rates read from [modal.com/pricing](https://modal.com/pricing) on 2026-12-31. They are base rates: choosing a region or non-preemptible execution costs more. Every plan and cost below uses them, with two exceptions: tables of measured runs and the spend total keep the rate in force when each run was made, and dollar figures quoted in the text of steps 9–10 are at the earlier rates (H100 at $3.95/hr).
 - **A10G**: Modal's `A10G` runs on an NVIDIA **A10** (nvidia-smi in runs 007, 011, 019), so this row uses NVIDIA's A10 datasheet. An earlier third-party A10G figure (70 BF16 TFLOPS) was below what run 007 measured.
 - **A100 / H100** are assumed to be the SXM parts on Modal.
 
@@ -209,7 +209,7 @@ The roofline KV capacity assumes zero overhead. "Non-KV overhead" = GPU memory �
 
 ### Decode: vLLM vs roofline
 
-Each batch of 512-token prompts runs twice, with 64 and with 192 output tokens. Both runs spend the same time on prefill, so the extra engine time divided by the extra 128 tokens is the clean **decode step** at that batch size; the roofline is evaluated at the mean context over those steps (640 tokens). Decode tok/s and $/1M (output tokens only, Modal price from the spec table) follow from it. **TPOT under load** is the median per-request TPOT from vLLM's timestamps, which also includes steps shared with other requests' prefill. Run 004 predates the two-length measurement and only has TPOT under load.
+Each batch of 512-token prompts runs twice, with 64 and with 192 output tokens. Both runs spend the same time on prefill, so the extra engine time divided by the extra 128 tokens is the clean **decode step** at that batch size; the roofline is evaluated at the mean context over those steps (640 tokens). Decode tok/s and $/1M (output tokens only, at Modal's price when the run was made) follow from it. **TPOT under load** is the median per-request TPOT from vLLM's timestamps, which also includes steps shared with other requests' prefill. Run 004 predates the two-length measurement and only has TPOT under load.
 
 <!-- BEGIN GENERATED: measured_decode -->
 | GPU | Quant | Batch | Decode step ms (vLLM) | Decode step ms (roofline) | vLLM / roofline | Decode tok/s (vLLM) | $/1M output tokens | TPOT ms under load (median) |
@@ -366,7 +366,7 @@ How the model got here, one serve run at a time:
 2. **Runs 024–028:** the p90 TTFT came in 2–3× above prediction even where no slot queueing was expected. This added the prefill queue.
 3. **Run 026:** the slot queue, costed at full occupancy, predicted 663 ms against 93 ms measured. The service time is now taken at the busy batch.
 4. **All six runs:** the step wait was added, and the waits are now summed as distributions rather than as percentiles. Median TTFT was still low by a near-constant 19–70 ms on every run.
-5. **Runs 029–031** were new configurations: A100-80GB, H100 FP8, and L4 with shorter prompts. TPOT held up (+1% to +11%), but the p90 TTFT came in up to 32% low. The H100 margin of ×1.00 would not have covered it. The fixed serving overhead explains the near-constant gap from step 4. Fitted on runs 023–028 only, it brings the hold-out runs to within −6% to +10% (table below).
+5. **Runs 029–031** were new configurations: A100-80GB, H100 FP8, and L4 with shorter prompts. TPOT held up (+1% to +11%), but the p90 TTFT came in up to 32% low. The H100 margin of ×1.00 would not have covered it. The fixed serving overhead explains the near-constant gap from step 4. Fitted on runs 023–028 only, it brought the hold-out runs to within −6% to +10%. The table below repeats the check with every later run in the fit as well.
 
 The overhead and margins the recommender uses, fitted on all serve runs of every model (including the step 5 load tests below):
 
@@ -382,7 +382,7 @@ Serving overhead: **36.7 ms** (median measured − predicted p50 TTFT over 33 se
 | H100 | 025-h100-serve-bf16-longctx ×0.80, 026-h100-serve-bf16-offline ×0.72, 030-h100-serve-fp8-longout ×0.88, 043-h100-serve-granite8b-fp8-longctx ×0.82, 044-h100-serve-qwen32b-fp8-chat ×1.31, 045-h100x2-serve-qwen32b-fp8-longctx ×1.29, 046-h100-serve-qwen32b-fp8-longctx ×1.28, 069-h100-serve-qwen7b-bf16-longctx-mixed ×1.00, 073-h100-serve-qwen7b-bf16-offline-mixed-holdout ×0.66, 090-h100-serve-text-qwen3moe30b-fp8-longctx ×1.13, 089-h100-serve-text-qwen3moe30b-fp8-chat ×1.06, 095-h100-serve-text-qwen3moe30b-fp8-offline ×1.18, 096-h100-serve-qwen7b-bf16-longctx-prefix ×0.68, 102-h100-serve-qwen7b-fp8-longctx-burst ×0.95, 103-h100-serve-qwen7b-bf16-chat-burst10 ×0.82, 105-h100-serve-qwen7b-fp8-longctx-burst-holdout ×0.91 | ×1.31 |
 <!-- END GENERATED: ttft_margins -->
 
-**Hold-out check:** the calibration is refitted without runs 029–031, then used to predict them.
+**Hold-out check:** the calibration is refitted on every other serve run of Qwen2.5-7B, without runs 029–031, then used to predict them.
 
 <!-- BEGIN GENERATED: serve_holdout -->
 Fitted without these runs: overhead 36.6 ms; margins L4 ×1.30, H100 ×1.00, A100-40GB ×1.25, A10G ×1.17, A100-80GB ×1.17, others ×1.30.
@@ -625,7 +625,7 @@ Over 1 run, the median |error| is 4% for p50 TTFT, 20% for p90 TTFT and 0% for T
 <!-- END GENERATED: serve_margin_check -->
 
 The margin held. The raw p90 prediction was again about 20% low: for Qwen-32B on H100, the
-tail runs about 1.25× what the queueing model predicts. The ×1.28 margin covered it with
+tail runs about 1.25–1.33× what the queueing model predicts. The ×1.28 margin covered it with
 little room to spare. That pattern was consistent across all three Qwen-32B H100 runs,
 which makes it a property of this model on this GPU rather than noise. It is also why the
 margin is per GPU but learned from every model: a smaller model on the same GPU
@@ -670,7 +670,7 @@ What the two engines do differently with the same model and GPU (runs 049–061)
   engines trade places: SGLang is slower with AWQ on H100 and BF16 on A100-80GB, and
   faster with AWQ on A100-80GB.
 - **TTFT has a fixed extra cost on SGLang.** The cost is largest for short prompts and
-  fades by 4,000 tokens for BF16 and FP8. Part of it is measurement: SGLang's TTFT covers
+  mostly fades by 4,000 tokens for BF16 and FP8 (at most 12% there). Part of it is measurement: SGLang's TTFT covers
   its whole request path. AWQ is the exception: SGLang's 4,000-token prefill is about
   twice vLLM's on H100 and 10–25% slower on L4 and A10G.
 - **SGLang keeps more memory free by default.** On 24 GB cards (L4, A10G) its default
@@ -706,9 +706,9 @@ The same correction fits as for vLLM (TTFT = c0 + c1 × roofline, decode = a × 
 
 ### Do SGLang's recommendations hold under load?
 
-SGLang has no load tests yet, so its recommendations borrow vLLM's serving overhead and
-p90 margins. Four SGLang recommendations, the recommender's top SGLang choice for each
-workload, are load-tested with SGLang's own server and load tool:
+Before these runs SGLang had no load tests, so its recommendations borrowed vLLM's serving
+overhead and p90 margins. Four SGLang recommendations, the recommender's top SGLang choice for each
+workload, were load-tested with SGLang's own server and load tool:
 
 - Qwen-7B, chat, on A100-40GB.
 - Qwen-7B, long context, on H100 BF16.
@@ -870,17 +870,18 @@ before the runs:
 | Qwen3-30B-A3B-Instruct | H100 | fp8 | 441,835 / 446,848 | 3.74 / 3.29 | 22 / 48 | +61% / -77% | 2.0 / 4.1 | +109% / -66% | [075-h100-vllm-qwen3moe30b-fp8](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52635122336) |
 | Qwen3-30B-A3B-Instruct | A100-80GB | bf16 | 143,574 / 155,504 | 3.48 / 2.43 | 46 / 71 | +49% / -55% | 4.4 / 7.2 | +170% / +134% | [076-a100-80gb-vllm-qwen3moe30b-bf16](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52635122336) |
 | OLMoE-1B-7B-Instruct | L4 | bf16 | 37,251 / 49,488 | 3.15 / 1.76 | 64 / 97 | -34% / -45% | 10.0 / 10.4 | +107% / +98% | [077-l4-vllm-olmoe7b-bf16](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52635122336) |
-| OLMoE-1B-7B-Instruct | A100-80GB | bf16 | 467,986 / 480,224 | 3.48 / 2.09 | 15 / 28 | -46% / -68% | 1.7 / 2.8 | -182% / -171% | [078-a100-80gb-vllm-olmoe7b-bf16](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52635122336) |
+| OLMoE-1B-7B-Instruct | A100-80GB | bf16 | 467,986 / 480,224 | 3.48 / 2.09 | 15 / 28 | -46% / -68% | 1.7 / 2.8 | +78% / -45% | [078-a100-80gb-vllm-olmoe7b-bf16](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52635122336) |
 
-Across 25 measured TTFT points and 40 decode-step points, the median |error| is 34% (TTFT) and 51% (decode) for the transfer, against 45% and 43% for the roofline alone.
+Across 25 measured TTFT points and 39 decode-step points, the median |error| is 34% (TTFT) and 49% (decode) for the transfer, against 45% and 42% for the roofline alone.
 <!-- END GENERATED: transfer_check_moe -->
 
 ### What the first MoE runs showed
 
 - **Memory held.** Predicted KV caches were within 0–8% on four setups, and 25% low (the safe
   side) for OLMoE on the L4.
-- **Speed did not.** The dense Qwen-7B corrections missed by a median 34% (TTFT) and 51% (decode),
-  no better than the roofline alone.
+- **Speed did not.** The dense Qwen-7B corrections missed by a median 34% (TTFT) and 49% (decode),
+  no better than the roofline alone. (Run 078's batch-2 decode step came out negative, a failed
+  difference of two noisy timings, and is left out.)
 - **The prompts were part of the problem.** Run 074 hung (see below) and was rerun as 079. In it,
   Qwen3-30B-A3B on an H100 decoded a batch of 128 in 12.8 ms per step. Reading all 61 GB of its
   experts takes at least 18.2 ms at that GPU's datasheet bandwidth, so the batch cannot have read
@@ -902,12 +903,12 @@ vocabulary, not human writing or real user prompts. Decode step in ms:
 The gap depends on the model and the batch size. At batch 128 random tokens cut the decode step by
 36% on Qwen3-30B-A3B but only 1% on OLMoE; at batch 32 they cut it by 28% and 34%.
 
-With text the large batch takes long enough to read every expert, as uniform routing assumes.
-Mid-size batches still touch fewer experts than uniform routing predicts (12.7 ms at batch 32 against a roofline
-of 19.5), because tokens of related text pick overlapping experts. TinyStories is unusually
-uniform, so varied traffic probably sits between the two; the planner keeps uniform routing,
-the safe bound. MoE models are now benchmarked with this text only. Their random-prompt runs
-stay in `results/` but are not used for planning.
+With text the large batch takes long enough to read every expert, as uniform routing assumes. Mid-
+size batches still touch fewer experts than uniform routing predicts (12.7 ms at batch 32 against
+a roofline of 19.5), because tokens of related text pick overlapping experts. TinyStories is
+unusually uniform, so varied traffic probably sits between the two; the planner keeps uniform
+routing, the safe bound. MoE models are now benchmarked with this text only. Their random-prompt
+runs stay in `results/` but are not used for planning.
 
 ### An MoE correction, tested on held-out setups
 
@@ -945,12 +946,12 @@ Across 15 measured TTFT points and 23 decode-step points, the median |error| is 
   under-predicted by up to 28% (the fixed cost differs by GPU). Mid-size batches were
   over-predicted by up to 56%, from uniform routing.
 
-**What the planner does now.** The correction is refitted on all five text runs
+**What the planner did after step 9** (step 10 below replaced the safety factors). The correction
+was refitted on all five text runs
 (c1 = 0.98, c0 = 0.6 ms, jump = 23.3 ms, c = 2.0 ms). On top of the per-GPU serve margins it
-adds two MoE safety factors, each the worst under-prediction when every run is predicted by a
-fit of the other four: ×2.03 on TTFT and ×1.38 on TPOT. MoE recommendations are therefore
-deliberately cautious, and they are planned for vLLM only: SGLang has no MoE evidence. MoE
-predictions have not been load-tested under `vllm serve`.
+added two MoE safety factors, each the worst under-prediction when every run is predicted by a
+fit of the other four: ×2.03 on TTFT and ×1.38 on TPOT. MoE recommendations were therefore
+deliberately cautious. They are planned for vLLM only: SGLang has no MoE evidence.
 
 ### Lost run 074
 
@@ -989,10 +990,10 @@ image now installs pandas, and 089–092 reran them with the same parameters ($1
 
 - The raw p90 TTFT predictions, before any margin, were within 2–7% on the H100 FP8 runs and too
   high on the A100-80GB runs (+22% and +95%), the safe side.
-- The p50s were predicted 15–110% high. MoE requests spent less time in serving overhead than
+- The p50s were predicted 18–112% high. MoE requests spent less time in serving overhead than
   the dense median (42 ms) assumed.
-- TPOT was within 19%. The worst miss was 090, at 7.0 ms measured against 6.0 predicted: the
-  H100's serve margin (×1.19) covers it.
+- TPOT was predicted between 44% high (091) and 14% low (090, 7.0 ms measured against 6.0). The
+  H100's serve margin (×1.19) covers the low one.
 - Measured p90s were 2–4× under p90 × margin. The step 9 safety factors (×2.03 TTFT, ×1.38
   TPOT) came from offline runs, where H100 FP8 prefill was badly under-predicted. Under load it
   was not, and the per-GPU serve margins alone would have covered all four runs.
@@ -1106,7 +1107,7 @@ What the cache saves, and how the planner would have done without it:
 
 **The H100 and A100 picks held; the A10G one fell behind.**
 
-- **096 (H100) and 098 (A100-40GB)** met their targets with room to spare. p90 TTFT came in 35–47%
+- **096 (H100) and 098 (A100-40GB)** met their targets with room to spare. p90 TTFT came in 26–32%
   under prediction and TPOT 8–31% under, the safe side. vLLM logged a 75% prefix-cache hit rate
   on all three runs, which is the shared share of the prompt (768 of 1,024 and 1,536 of 2,048
   tokens), so the cache worked as modelled. Decode probably costs less than modelled: reading
@@ -1146,7 +1147,7 @@ Over 2 runs, the median |error| is 10% for p50 TTFT, 19% for p90 TTFT and 3% for
 
 **Both met their targets.** Neither replica saturated (at most 20 of 43 and 10 of 58 slots in use
 on average), both logged the expected 75% prefix-cache hit rate, and TPOT was within 3% of the
-prediction on both. p90 TTFT came in 15–22% above the raw prediction. The L4's margin (×1.31)
+prediction on both. p90 TTFT came in 18–29% above the raw prediction. The L4's margin (×1.31)
 just covered it (288 vs 284 ms). The A10G's (×1.06) didn't (148 vs 165 ms), though 165 ms is far
 inside the 500 ms target. With both runs in the calibration the A10G p90 margin becomes ×1.18 and
 the L4 TPOT margin ×1.02.
@@ -1196,11 +1197,11 @@ Over 3 runs, the median |error| is 25% for p50 TTFT, 24% for p90 TTFT and 3% for
 | Chat assistant | 0.1 (10) | H100 bf16 | 1 (1) | 94 / 69 / 103 | 194 / 77 / 245 | [103-h100-serve-qwen7b-bf16-chat-burst10](https://github.com/asmisawant/inference-capacity-planner/actions/runs/52853628618) |
 <!-- END GENERATED: serve_burst_vs_poisson -->
 
-**Bursts hurt more than predicted.** All three runs kept up (none saturated), and TPOT was within
-3%. But p90 TTFT came in 21–40% above the burst-aware prediction. Run 101 (A100-80GB chat) missed
-its 500 ms target at 646 ms. The Poisson model would have been off by 45–68%, so modelling the
-bursts was right, but not enough. (Run 103 waited 53 minutes for a GitHub runner before it
-started; that cost nothing.)
+**Bursts hurt more than predicted.** All three runs kept up (none saturated). TPOT was within 3%
+on two and 13% over on run 101. But p90 TTFT came in 26–66% above the burst-aware prediction.
+Run 101 (A100-80GB chat) missed its 500 ms target at 646 ms. The Poisson model's predictions were
+56–69% too low, against 21–40% for the burst-aware one, so modelling the bursts was right, but not
+enough. (Run 103 waited 53 minutes for a GitHub runner before it started; that cost nothing.)
 
 **Why.** The old queue model halves each wait because fixed-length requests drain a queue faster
 than exponential ones. That factor is Allen-Cunneen's (ca² + cs²)/2 relative to M/M, which is ½ for

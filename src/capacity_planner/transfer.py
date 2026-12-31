@@ -428,7 +428,7 @@ def comparison_table(results: list[dict] | None = None, preds: dict | None = Non
             continue
         v = r["result"][r["suite"]]
         ttft = {str(t["prompt_len"]): t["ttft_s_median"] for t in v["ttft"]}
-        step = {str(d["batch"]): d["decode_step_s"] for d in v["decode"] if "decode_step_s" in d}
+        step = {str(d["batch"]): d["decode_step_s"] for d in v["decode"] if d.get("decode_step_s", 0) > 0}
         kv = v["engine"]["kv_cache_size_tokens"]
         for name, pk, meas in (("ttft", "ttft_s", ttft), ("step", "decode_step_s", step)):
             errs[name] += [abs(p[pk][k] / meas[k] - 1) for k in p[pk] if k in meas]
@@ -500,7 +500,7 @@ def error_stats(results: list[dict] | None = None, preds: dict | None = None) ->
         v = r["result"][r["suite"]]
         meas = {
             "ttft": {str(t["prompt_len"]): t["ttft_s_median"] for t in v["ttft"]},
-            "step": {str(d["batch"]): d["decode_step_s"] for d in v["decode"] if "decode_step_s" in d},
+            "step": {str(d["batch"]): d["decode_step_s"] for d in v["decode"] if d.get("decode_step_s", 0) > 0},
         }
         for name, pk in (("ttft", "ttft_s"), ("step", "decode_step_s")):
             m = meas[name]

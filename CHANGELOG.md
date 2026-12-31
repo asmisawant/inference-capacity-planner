@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.2
+
+- **Unsupported models are refused instead of planned wrongly:** hybrid models with
+  linear-attention or state-space layers, encoders such as BERT, MLPs without a gate (GPT-NeoX,
+  StarCoder2), already-quantized checkpoints, and mixture-of-experts configs with unknown fields.
+  An unknown architecture that looks standard is planned with a warning.
+- **Mixture-of-experts:** shared experts given as a count and leading dense layers (GLM-4-MoE) are now
+  counted. Gemma and Cohere models no longer count a separate output layer they don't have.
+- **Launch settings:** recommendations now include the context length, and what to pass for FP8 and
+  AWQ. Without the context length, an engine could refuse to start on a small GPU.
+- **Replica counts:** in rare cases one replica too many was recommended.
+- **Command line:** conflicting length options, infinite or negative values and bad `--lengths` files
+  now give a clear one-line error. `--lengths` also reads JSON arrays, any header case, and CSV files
+  exported from spreadsheets. `capacity-planner models` no longer says mixture-of-experts models are refused.
+- **Docs:** several percentages in the benchmark log and launch post are corrected.
+
 ## 0.1.1
 
 - **Prices:** GPU prices now match Modal's pricing page as of 2026-12-31. Hourly: L4 $0.74 (was
@@ -18,7 +34,7 @@ time-per-output-token target, from benchmarks rather than guesses.
 - **GPUs:** L4, A10G, A100 40/80 GB and H100, at Modal's on-demand prices.
 - **Engines:** vLLM 0.30.0 and SGLang 0.5.21.
 - **Models:** any dense or mixture-of-experts decoder on the Hugging Face Hub, by its config;
-  six benchmarked. Tensor parallelism for dense models.
+  five benchmarked. Tensor parallelism for dense models.
 - **Traffic:** fixed or mixed prompt and output lengths (a spread, or a file of observed
   lengths), a prompt prefix shared by every request (prefix caching), and bursty arrivals.
 - **Accuracy:** every plan's model was checked against load tests with predictions frozen

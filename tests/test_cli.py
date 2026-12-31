@@ -94,3 +94,73 @@ def test_version(capsys):
     tomllib = pytest.importorskip("tomllib")  # Python 3.11+
     project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
     assert "version" in project["dynamic"] and project["name"] == "capacity-planner"
+
+
+BASE = ["recommend", "--rps", "5", "--ttft-ms", "500", "--tpot-ms", "50"]
+
+
+@pytest.mark.parametrize("extra, why", [
+    (["--prompt", "100", "--output", "20", "--rps", "inf"], "finite"),
+    (["--prompt", "100", "--output", "20", "--ttft-ms", "nan"], "finite"),
+    (["--prompt", "100", "--output", "20", "--prompt-cv", "-1"], "0 or more"),
+    (["--prompt", "100", "--output", "20", "--prompt-cv", "nan"], "0 or more"),
+    (["--prompt", "100", "--output", "20", "--range-ratio", "0.5", "--prompt-cv", "1"], "give one"),
+    (["--prompt", "100", "--output", "20", "--prefix-len", "100"], "shortest is 100"),
+    (["--lengths", "no-such-file.csv"], "no-such-file.csv: No such file"),
+    (["--lengths", "no-such-file.csv", "--prompt", "100"], "one or the other"),
+])
+def test_bad_input_is_one_clear_line(capsys, extra, why):
+    rc, _, err = run(capsys, *BASE, *extra)
+    assert rc == 2 and why in err and err.count("\n") == 1
+
+
+def test_top_must_be_positive(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["recommend", *CHAT, "--top", "0"])
+    assert "must be 1 or more" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("text", [
+    "\ufeffprompt,output\n100,10\n300,30\n", "Prompt, Output\n100, 10\n300, 30\n",
+    '[{"prompt": 100, "output": 10}, {"prompt": 300, "output": 30}]',
+])
+def test_length_file_formats(tmp_path, text):
+    f = tmp_path / "f"
+    f.write_text(text, encoding="utf-8")
+    assert cli.read_length_pairs(str(f)) == [(100, 10), (300, 30)]
+
+
+@pytest.mark.parametrize("text, why", [
+    ("prompt,output\n100,10\n100,0\n", "row 2: output must be a positive"), ("prompt,output\n1,x\n", "not 'x'"),
+    ("{bad\n", "not valid JSON"), ("[1, 2]", "must be an object"), ("", "no rows"),
+])
+def test_bad_length_files(tmp_path, text, why):
+    f = tmp_path / "f"
+    f.write_text(text)
+    with pytest.raises(ValueError, match=why):
+        cli.read_length_pairs(str(f))
+
+
+def test_launch_settings_are_complete(capsys):
+    def launch(*argv):
+        return json.loads(run(capsys, "recommend", *CHAT, "--json", *argv)[1])["recommendations"][0]["launch"]
+
+    assert "max_model_len=4096" in launch("--gpu", "H100", "--engine", "vllm", "--quant", "bf16")
+    assert "quantization=fp8" in launch("--gpu", "H100", "--quant", "fp8")
+    assert "model=Qwen/Qwen2.5-7B-Instruct-AWQ" in launch("--gpu", "H100", "--quant", "awq-int4")
+    assert "context_length=4096" in launch("--gpu", "H100", "--engine", "sglang", "--quant", "bf16")
+    assert "max_model_len=9256" in launch("--gpu", "H100", "--engine", "vllm", "--prompt", "9000")
+
+
+def test_nothing_to_plan_with_is_explained(capsys):
+    rc, out, _ = run(capsys, "recommend", *CHAT, "--model", "OLMoE-1B-7B-Instruct", "--engine", "sglang")
+    assert rc == 1 and "mixture-of-experts models are vLLM-only" in out
+
+
+def test_unknown_architecture_is_flagged(capsys, hub):  # noqa: F811
+    served, _ = hub
+    served["me/new"] = {**LLAMA_8B, "model_type": "brand_new"}
+    served["me/llama"] = {**LLAMA_8B, "model_type": "llama"}
+    assert "Warning: Architecture 'brand_new'" in run(capsys, "recommend", *CHAT, "--model", "me/new")[1]
+    assert "Warning" not in run(capsys, "recommend", *CHAT, "--model", "me/llama")[1]
+    assert json.loads(run(capsys, "recommend", *CHAT, "--model", "me/new", "--json")[1])["note"]

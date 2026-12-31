@@ -1,6 +1,6 @@
 # What $30 of GPU benchmarks taught me about sizing LLM serving
 
-*Draft launch post for `capacity-planner`. Every number below comes from a run in this
+*Every number below comes from a run in this
 repository; the links go to the benchmark log, where each one has its run.*
 
 "How many GPUs do we need to serve this model?" usually gets answered with a spreadsheet, a
@@ -24,7 +24,7 @@ The core is a roofline model of each GPU: a forward pass takes as long as the sl
 compute and its memory traffic. On top of that sit corrections fitted to real vLLM and SGLang
 benchmarks on five GPUs (L4, A10G, A100 40/80 GB, H100), and a queueing model for traffic.
 
-The rule I held the project to: **every recommendation is checked under real load, with the
+The rule I held the project to: **every check of a recommendation under real load has its
 prediction committed to git before the run is requested.** No tuning on the test after the
 fact without a fresh hold-out. That rule is what produced the interesting findings, because
 several predictions were wrong.
@@ -37,8 +37,9 @@ All of it ran on Modal through GitHub Actions, for about $30 of GPU time.
   median error was 5% for time to first token and 9% for the decode step. The plain roofline
   was off by 31% and 19%.
 - **33 recommended setups were load-tested** after their predictions were frozen. 27 met their
-  latency targets. Each of the six misses led to a fix, and the fix was then checked on a run
-  it wasn't fitted to.
+  latency targets. Each of the six misses led to a fix, and for five of them the fix was then
+  checked on a run it wasn't fitted to. (The sixth keeps SGLang below a batch size where it slows
+  down, and hasn't been re-tested.)
 
 The misses are the useful part. Here are the four I found most surprising.
 
@@ -100,8 +101,8 @@ traffic: fixed-length requests drain a queue about twice as fast as random-lengt
 under bursts most of the wait comes from the clumps, so that advantage mostly disappears. With
 the factor corrected, two new hold-out runs came in within **−2% and +10%** of prediction.
 
-Accounting for bursts made the planner choose a bigger GPU or more replicas. Ignoring them would
-have been off by 45–68%.
+Accounting for bursts made the planner choose a bigger GPU or more replicas. Ignoring them
+predicted p90 waits 56–69% too low.
 
 ## 4. A shared system prompt can replace most of your replicas
 

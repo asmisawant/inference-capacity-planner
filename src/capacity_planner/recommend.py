@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from .calibration import MeasuredConfig, measured_configs
 from . import roofline as rf
 from .roofline import DEFAULT_GPU_MEMORY_UTILIZATION
-from .models import DEFAULT_MODEL, registry
+from .models import DEFAULT_MODEL, registry, resolve_model
 from .validation import same_setup
 
 ENGINE_LABELS = {"vllm": "vLLM 0.30.0", "sglang": "SGLang 0.5.21"}
@@ -84,6 +84,8 @@ class Workload:
     burstiness: float = 1.0
 
     def __post_init__(self):
+        if not all(math.isfinite(x) for x in (self.rps, self.ttft_slo_s, self.tpot_slo_s, self.burstiness)):
+            raise ValueError("the request rate, latency targets and burstiness must be finite numbers")
         if not self.burstiness > 0:
             raise ValueError("burstiness must be positive (1: Poisson arrivals)")
         if min(self.prompt_len, self.output_len) < 1 or self.rps <= 0:
@@ -96,7 +98,11 @@ class Workload:
                 raise ValueError("lengths must be positive, with positive probabilities")
             object.__setattr__(self, "lengths", tuple((int(p), int(o), q / total) for p, o, q in self.lengths))
         if self.prefix_len < 0 or self.prefix_len >= min(p for p, _, _ in self.samples):
-            raise ValueError("the shared prefix must be shorter than every prompt")
+            shortest = min(p for p, _, _ in self.samples)
+            raise ValueError(
+                f"the shared prefix ({self.prefix_len} tokens) must be 0 or more and shorter than every prompt "
+                f"(the shortest is {shortest})"
+            )
 
     def with_prefix(self, prefix_len: int) -> "Workload":
         """The same traffic with every prompt's first `prefix_len` tokens shared (and cached)."""
@@ -142,6 +148,11 @@ class Workload:
         """Independent log-normal prompt and output lengths with these means and coefficients
         of variation (std / mean), a common shape for real chat traffic."""
         from statistics import NormalDist
+
+        if not all(math.isfinite(x) and x >= 0 for x in (prompt_cv, output_cv)):
+            raise ValueError("the coefficients of variation must be 0 or more")
+        if min(prompt_mean, output_mean) < 1:
+            raise ValueError("prompt_len, output_len and rps must be positive")
 
         def points(mean: float, cv: float) -> list[float]:
             if cv <= 0:
@@ -326,6 +337,8 @@ class Recommendation:
     ttft_margin: float = 1.0  # p90 TTFT safety factor from serve runs (see serve_calibration)
     tpot_margin: float = 1.0  # TPOT safety factor from serve runs; the queue and TPOT target use TPOT x it
     prefix_caching: bool = False  # the workload has a shared prefix: launch with prefix caching on
+    max_model_len: int = 4096  # context length to launch with: the benchmarks', or longer if needed
+    awq_repo: str | None = None  # the checkpoint an awq-int4 plan serves
 
     @property
     def operating(self) -> OperatingPoint | None:
@@ -458,6 +471,7 @@ def evaluate(
         predicted=c.predicted,
         engine=c.engine,
         prefix_caching=w.prefix_len > 0,
+        max_model_len=max(c.max_model_len, w.max_seq_len),
     )
     if w.max_seq_len > c.model.max_position_embeddings:
         return Recommendation(
@@ -486,8 +500,9 @@ def evaluate(
             why.append(f"TPOT {p1.tpot_s * 1e3:.1f} ms at batch 1")
         return Recommendation(feasible=False, reason="misses SLO: " + ", ".join(why), **base)
 
-    slots = max(ok, key=lambda p: p.capacity_rps).batch
-    start = max(1, math.ceil(w.rps / ok[-1].capacity_rps))
+    best = max(ok, key=lambda p: p.capacity_rps)  # nearly always the largest batch in `ok`
+    slots = best.batch
+    start = max(1, math.ceil(w.rps / best.capacity_rps))
     for replicas in range(start, start * 20 + 20):
         q = queue_prediction(c, w, slots, w.rps / replicas, overhead_s, pf, tpot_margin)
         if q is not None and q.ttft_p90_s * ttft_margin <= w.ttft_slo_s:
@@ -775,13 +790,15 @@ def recommend(
 
     configs = candidate_configs(model) if configs is None else configs
     cals = engine_calibrations() if cal is None else cal
+    awq_repo = resolve_model(model).awq_repo
     recs = []
     for c in configs:
         if (quants is not None and c.quant.name not in quants) or (engines is not None and c.engine not in engines):
             continue
         ecal, tested = (cals, True) if isinstance(cals, ServeCalibration) else cals[c.engine]
         recs.append(replace(
-            evaluate(c, w, ecal(c.gpu.name), ecal.overhead_s, ecal.tpot(c.gpu.name)), load_tested=tested
+            evaluate(c, w, ecal(c.gpu.name), ecal.overhead_s, ecal.tpot(c.gpu.name)), load_tested=tested,
+            awq_repo=awq_repo if c.quant.name == "awq-int4" else None,
         ))
 
     def key(r: Recommendation):
@@ -891,13 +908,20 @@ def describe(w: Workload) -> str:
 
 def engine_args(r: Recommendation) -> str:
     """The recommendation as the engine's own launch settings."""
+    # The KV cache was measured with this context length. Engines default to the model's own
+    # maximum, which can exceed the KV cache of a small GPU and stop the server from starting.
+    extra = f", {'context_length' if r.engine == 'sglang' else 'max_model_len'}={r.max_model_len}"
+    if r.quant == "fp8":
+        extra += ", quantization=fp8"  # quantized from the BF16 checkpoint at load time
+    elif r.quant == "awq-int4" and r.awq_repo:
+        extra += f", model={r.awq_repo}"
     if r.engine == "sglang":  # memory fraction: SGLang's default, as benchmarked
         cache = "radix cache on" if r.prefix_caching else "disable_radix_cache"
-        return f"tp_size={r.gpus_per_replica}, max_running_requests={r.max_num_seqs}, {cache}"
+        return f"tp_size={r.gpus_per_replica}, max_running_requests={r.max_num_seqs}, {cache}{extra}"
     return (
         f"tensor_parallel_size={r.gpus_per_replica}, max_num_seqs={r.max_num_seqs}, "
         f"gpu_memory_utilization={DEFAULT_GPU_MEMORY_UTILIZATION}"
-        + (", enable_prefix_caching=True" if r.prefix_caching else "")
+        + (", enable_prefix_caching=True" if r.prefix_caching else "") + extra
     )
 
 

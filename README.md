@@ -1,6 +1,19 @@
 # inference-capacity-planner
 
-Pick the cheapest GPU setup that serves an LLM within your latency targets.
+[![PyPI](https://img.shields.io/pypi/v/capacity-planner)](https://pypi.org/project/capacity-planner/)
+[![Python](https://img.shields.io/pypi/pyversions/capacity-planner)](https://pypi.org/project/capacity-planner/)
+[![tests](https://github.com/asmisawant/inference-capacity-planner/actions/workflows/tests.yml/badge.svg)](https://github.com/asmisawant/inference-capacity-planner/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/asmisawant/inference-capacity-planner/blob/main/LICENSE)
+
+Pick the cheapest GPU setup that serves an LLM within your latency targets, from
+benchmarks rather than guesses.
+
+```bash
+pip install capacity-planner
+capacity-planner recommend --model Qwen/Qwen2.5-7B-Instruct --prompt 1024 --output 256 \
+  --rps 5 --ttft-ms 500 --tpot-ms 50
+# Recommended: 1 x A100-40GB, vLLM 0.30.0, quant=bf16, max_num_seqs=76 ... $2.10/hr
+```
 
 Give it a model, your traffic (requests per second, prompt and output lengths) and your
 latency targets: p90 time to first token (TTFT) and time per output token (TPOT). It
@@ -15,6 +28,16 @@ recommends:
 Its predictions come from a roofline model of each GPU, corrected with real benchmarks:
 vLLM and SGLang runs on five GPUs, and load tests of the recommendations themselves. Every
 number below is generated from those runs (see [Rule for numbers](https://github.com/asmisawant/inference-capacity-planner#rule-for-numbers)).
+
+## Why trust it
+
+The planner is tested the way you'd test a forecast: for each check, its prediction was committed
+to git first, then a real load test ran on Modal and was compared against it. What that found is in the
+[benchmark log](https://github.com/asmisawant/inference-capacity-planner/blob/main/docs/benchmarks.md),
+misses included; the [launch post](https://github.com/asmisawant/inference-capacity-planner/blob/main/docs/launch-post.md)
+summarizes the surprises (random-token benchmarks understate mixture-of-experts cost, and
+splitting one across two GPUs made it slower). The accuracy summary below is generated from
+those runs.
 
 ## Install
 

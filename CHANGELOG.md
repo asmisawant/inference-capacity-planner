@@ -10,6 +10,7 @@
   counted. Gemma and Cohere models no longer count a separate output layer they don't have.
 - **Launch settings:** recommendations now include the context length, and what to pass for FP8 and
   AWQ. Without the context length, an engine could refuse to start on a small GPU.
+- **Mistyped model names** are no longer reported only as gated: the Hub gives the same answer for both.
 - **Replica counts:** in rare cases one replica too many was recommended.
 - **Command line:** conflicting length options, infinite or negative values and bad `--lengths` files
   now give a clear one-line error. `--lengths` also reads JSON arrays, any header case, and CSV files

@@ -471,7 +471,8 @@ def evaluate(
         predicted=c.predicted,
         engine=c.engine,
         prefix_caching=w.prefix_len > 0,
-        max_model_len=max(c.max_model_len, w.max_seq_len),
+        # Engines refuse to start with a context longer than the model supports.
+        max_model_len=min(max(c.max_model_len, w.max_seq_len), c.model.max_position_embeddings),
     )
     if w.max_seq_len > c.model.max_position_embeddings:
         return Recommendation(

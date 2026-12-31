@@ -372,7 +372,7 @@ def fetch_hub_config(repo: str, revision: str = "main") -> dict:
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
                 raise PermissionError(
-                    f"{repo} is gated or private: accept its license on huggingface.co and set HF_TOKEN"
+                    f"{repo} is gated, private or misspelled: check the name, accept any license on huggingface.co, and set HF_TOKEN"
                 ) from None
             if e.code == 404:
                 raise KeyError(f"no config.json for {repo!r} on the Hugging Face Hub") from None

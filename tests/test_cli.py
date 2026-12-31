@@ -164,3 +164,11 @@ def test_unknown_architecture_is_flagged(capsys, hub):  # noqa: F811
     assert "Warning: Architecture 'brand_new'" in run(capsys, "recommend", *CHAT, "--model", "me/new")[1]
     assert "Warning" not in run(capsys, "recommend", *CHAT, "--model", "me/llama")[1]
     assert json.loads(run(capsys, "recommend", *CHAT, "--model", "me/new", "--json")[1])["note"]
+
+
+def test_context_length_stays_within_the_model(capsys, hub):  # noqa: F811
+    """TinyLlama supports 2048 tokens; launching with the benchmarks' 4096 would be refused."""
+    hub[0]["me/short"] = {**LLAMA_8B, "model_type": "llama", "max_position_embeddings": 2048}
+    out = json.loads(run(capsys, "recommend", *CHAT, "--model", "me/short", "--json")[1])
+    assert all("4096" not in r.get("launch", "") for r in out["recommendations"])
+    assert "=2048" in out["recommendations"][0]["launch"]

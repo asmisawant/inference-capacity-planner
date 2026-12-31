@@ -38,7 +38,7 @@ class ServeTarget:
     tp: int = 1
     engine: str = "vllm"
     range_ratio: float = 0.0  # mixed lengths: uniform in [L (1 - r), L (1 + r)] around the workload's
-    prompts: str = "random"  # "text": real-text prompts (the serve-text suite)
+    prompts: str = "random"  # "text": English-text prompts (the serve-text suite)
     prefix: int = 0  # leading prompt tokens shared by every request, prefix caching on
     burstiness: float = 1.0  # gamma gaps between arrivals (vllm bench serve --burstiness); 1: Poisson
 
@@ -100,7 +100,7 @@ MIXED_HOLDOUT = (
 )
 MIXED_HOLDOUT_PREDICTIONS = PREDICTIONS_DIR / "serve-mixed-holdout.json"
 
-# Mixture-of-experts recommendations under load (step 10), with real-text prompts: the
+# Mixture-of-experts recommendations under load (step 10), with English-text prompts: the
 # planner's top single-GPU pick for each workload. Their curves come from the MoE correction
 # and carry its leave-one-out safety factors on top of the per-GPU serve margins.
 MOE_CHECK = (
@@ -197,7 +197,7 @@ def serve_prediction(t: ServeTarget, results: list[dict] | None = None) -> dict:
     configs = {c.key: c for c in candidate_configs(t.model, results) if c.engine == t.engine}
     c = configs[(t.gpu, t.quant, t.tp)]
     if t.prompts != "random" and t.engine != "vllm":
-        raise ValueError(f"{t.key}: real-text serve runs are vLLM only")
+        raise ValueError(f"{t.key}: English-text serve runs are vLLM only")
     rec = evaluate(c, w, cal(t.gpu), cal.overhead_s, cal.tpot(t.gpu))
     if not rec.feasible:
         raise ValueError(f"{t.key}: recommender finds it infeasible ({rec.reason})")

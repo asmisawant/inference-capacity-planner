@@ -14,8 +14,8 @@ GitHub Actions run that produced them; roofline numbers are ideal bounds.
 6. **SGLang as a second engine**: benchmark, calibrate, load-test, and let the recommender choose the engine (done).
 7. **Usable as a tool**: any Hugging Face model, `pip install`, one CLI (done).
 8. **Mixed prompt and output lengths**: model the spread of real traffic, load-test it, and add a TPOT safety margin (done).
-9. **Mixture-of-experts models**: model expert weights and reads, benchmark with real text, and fit and hold-out-test an MoE correction (done).
-10. **MoE plans under load**: load-test the recommender's MoE answers with real-text prompts, replace the offline MoE safety factors with the serve margins, and stop planning tensor-parallel MoE (done).
+9. **Mixture-of-experts models**: model expert weights and reads, benchmark with English text, and fit and hold-out-test an MoE correction (done).
+10. **MoE plans under load**: load-test the recommender's MoE answers with English-text prompts, replace the offline MoE safety factors with the serve margins, and stop planning tensor-parallel MoE (done).
 11. **Shared prompt prefixes**: plan prefix caching for a prefix every request shares, load-test it, and detect a saturated replica in the serve calibration (done).
 12. **Bursty arrivals**: plan for requests that come in clumps, and load-test it (done).
 
@@ -31,15 +31,15 @@ Source of each value: `src/capacity_planner/gpus.py`. TFLOPS are dense (no 2:4 s
 <!-- BEGIN GENERATED: gpu_table -->
 | GPU | Memory (GiB) | Bandwidth (GB/s) | BF16 dense TFLOPS | FP8 dense TFLOPS | Ridge point (FLOP/byte, BF16) | Modal $/hr |
 |---|---:|---:|---:|---:|---:|---:|
-| L4 | 24 | 300 | 121 | 242.5 | 403 | 0.80 |
-| A10G | 24 | 600 | 125 | – | 208 | 1.10 |
-| A100-40GB | 40 | 1555 | 312 | – | 201 | 2.10 |
-| A100-80GB | 80 | 2039 | 312 | – | 153 | 2.50 |
-| H100 | 80 | 3350 | 989.4 | 1978.9 | 295 | 3.95 |
+| L4 | 24 | 300 | 121 | 242.5 | 403 | 0.74 |
+| A10G | 24 | 600 | 125 | – | 208 | 0.99 |
+| A100-40GB | 40 | 1555 | 312 | – | 201 | 2.19 |
+| A100-80GB | 80 | 2039 | 312 | – | 153 | 2.69 |
+| H100 | 80 | 3350 | 989.4 | 1978.9 | 295 | 4.29 |
 <!-- END GENERATED: gpu_table -->
 
 Caveats on the inputs:
-- **Prices** are Modal's per-second on-demand rates as quoted from modal.com/pricing in web search results (2026-10-19). modal.com is blocked from the dev sandbox, so they have not been checked against the page directly.
+- **Prices** are Modal's per-second on-demand rates read from [modal.com/pricing](https://modal.com/pricing) on 2026-12-31. They are base rates: choosing a region or non-preemptible execution costs more. Every plan and cost below uses them, with two exceptions: tables of measured runs, and the spend total, keep the rate in force when each run was made, and dollar figures quoted in the text of steps 9–10 are at the earlier rates (H100 at $3.95/hr).
 - **A10G**: Modal's `A10G` runs on an NVIDIA **A10** (nvidia-smi in runs 007, 011, 019), so this row uses NVIDIA's A10 datasheet. An earlier third-party A10G figure (70 BF16 TFLOPS) was below what run 007 measured.
 - **A100 / H100** are assumed to be the SXM parts on Modal.
 
@@ -81,21 +81,21 @@ Workload: 1024-token prompt, 256 output tokens; each sequence holds 1280 tokens 
 <!-- BEGIN GENERATED: roofline_table -->
 | GPU | Quant | Compute dtype | KV capacity (tokens) | Max concurrent seqs | TTFT (ms) | TPOT @ batch 1 (ms) | Decode tok/s @ max seqs | Decode-only $/1M output tokens |
 |---|---|---|---:|---:|---:|---:|---:|---:|
-| L4 | bf16 | bf16 | 147,826 | 115 | 112.2 | 51.02 | 1,457 | 0.152 |
-| L4 | fp8 | fp8 | 261,618 | 204 | 56.9 | 29.26 | 2,583 | 0.086 |
-| L4 | awq-int4 | bf16 | 316,292 | 247 | 112.2 | 18.81 | 3,125 | 0.071 |
-| A10G | bf16 | bf16 | 147,826 | 115 | 108.6 | 25.51 | 2,914 | 0.105 |
-| A10G | fp8 | bf16 | 261,618 | 204 | 108.6 | 14.63 | 5,166 | 0.059 |
-| A10G | awq-int4 | bf16 | 316,292 | 247 | 108.6 | 9.41 | 6,249 | 0.049 |
-| A100-40GB | bf16 | bf16 | 423,452 | 330 | 43.5 | 9.84 | 13,000 | 0.045 |
-| A100-40GB | fp8 | bf16 | 537,244 | 419 | 43.5 | 5.65 | 16,501 | 0.035 |
-| A100-40GB | awq-int4 | bf16 | 591,918 | 462 | 43.5 | 3.63 | 18,184 | 0.032 |
-| A100-80GB | bf16 | bf16 | 1,112,516 | 869 | 43.5 | 7.51 | 21,291 | 0.033 |
-| A100-80GB | fp8 | bf16 | 1,226,308 | 958 | 43.5 | 4.31 | 21,291 | 0.033 |
-| A100-80GB | awq-int4 | bf16 | 1,280,982 | 1000 | 43.5 | 2.77 | 21,291 | 0.033 |
-| H100 | bf16 | bf16 | 1,112,516 | 869 | 13.7 | 4.57 | 36,819 | 0.030 |
-| H100 | fp8 | fp8 | 1,226,308 | 958 | 7.0 | 2.62 | 40,584 | 0.027 |
-| H100 | awq-int4 | bf16 | 1,280,982 | 1000 | 13.7 | 1.68 | 42,390 | 0.026 |
+| L4 | bf16 | bf16 | 147,826 | 115 | 112.2 | 51.02 | 1,457 | 0.141 |
+| L4 | fp8 | fp8 | 261,618 | 204 | 56.9 | 29.26 | 2,583 | 0.080 |
+| L4 | awq-int4 | bf16 | 316,292 | 247 | 112.2 | 18.81 | 3,125 | 0.066 |
+| A10G | bf16 | bf16 | 147,826 | 115 | 108.6 | 25.51 | 2,914 | 0.094 |
+| A10G | fp8 | bf16 | 261,618 | 204 | 108.6 | 14.63 | 5,166 | 0.053 |
+| A10G | awq-int4 | bf16 | 316,292 | 247 | 108.6 | 9.41 | 6,249 | 0.044 |
+| A100-40GB | bf16 | bf16 | 423,452 | 330 | 43.5 | 9.84 | 13,000 | 0.047 |
+| A100-40GB | fp8 | bf16 | 537,244 | 419 | 43.5 | 5.65 | 16,501 | 0.037 |
+| A100-40GB | awq-int4 | bf16 | 591,918 | 462 | 43.5 | 3.63 | 18,184 | 0.033 |
+| A100-80GB | bf16 | bf16 | 1,112,516 | 869 | 43.5 | 7.51 | 21,291 | 0.035 |
+| A100-80GB | fp8 | bf16 | 1,226,308 | 958 | 43.5 | 4.31 | 21,291 | 0.035 |
+| A100-80GB | awq-int4 | bf16 | 1,280,982 | 1000 | 43.5 | 2.77 | 21,291 | 0.035 |
+| H100 | bf16 | bf16 | 1,112,516 | 869 | 13.7 | 4.57 | 36,819 | 0.032 |
+| H100 | fp8 | fp8 | 1,226,308 | 958 | 7.0 | 2.62 | 40,584 | 0.029 |
+| H100 | awq-int4 | bf16 | 1,280,982 | 1000 | 13.7 | 1.68 | 42,390 | 0.028 |
 <!-- END GENERATED: roofline_table -->
 
 ## Benchmarks (step 2)
@@ -401,9 +401,9 @@ The cheapest $/hr wins; ties go to less quantization, then lower TPOT.
 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 48 (76) | 291 (×1.25) | 37.1 (×1.28) | 360,528 | 012-a100-40gb-vllm-bf16 |
-| A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 28 (97) | 250 (×1.00) | 21.2 (×1.00) | 956,292 | 052-a100-80gb-sglang-bf16 |
-| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 29 (99) | 250 (×1.17) | 22.1 (×1.13) | 1,045,408 | 013-a100-80gb-vllm-bf16 |
+| A100-40GB | vLLM | bf16 | 1 | 2.19 | 0.095 | 0.475 | 48 (76) | 291 (×1.25) | 37.1 (×1.28) | 360,528 | 012-a100-40gb-vllm-bf16 |
+| A100-80GB | SGLang | bf16 | 1 | 2.69 | 0.117 | 0.584 | 28 (97) | 250 (×1.00) | 21.2 (×1.00) | 956,292 | 052-a100-80gb-sglang-bf16 |
+| A100-80GB | vLLM | bf16 | 1 | 2.69 | 0.117 | 0.584 | 29 (99) | 250 (×1.17) | 22.1 (×1.13) | 1,045,408 | 013-a100-80gb-vllm-bf16 |
 
 Not feasible: L4 SGLang bf16 (misses SLO: TPOT 68.3 ms at batch 1); L4 vLLM bf16 (misses SLO: TPOT 59.0 ms at batch 1).
 
@@ -411,9 +411,9 @@ Not feasible: L4 SGLang bf16 (misses SLO: TPOT 68.3 ms at batch 1); L4 vLLM bf16
 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| H100 | SGLang | fp8 | 2 | 7.90 | 0.048 | 0.429 | 32 (106) | 102 (×1.00) | 12.2 (×1.19) | 1,062,434 | 056-h100-sglang-fp8 |
-| H100 | vLLM | fp8 | 2 | 7.90 | 0.048 | 0.429 | 35 (106) | 168 (×1.31) | 13.4 (×1.19) | 1,149,168 | 017-h100-vllm-fp8 |
-| H100 | vLLM | bf16 | 3 | 11.85 | 0.071 | 0.643 | 26 (78) | 198 (×1.31) | 14.7 (×1.19) | 1,035,104 | 014-h100-vllm-bf16 |
+| H100 | SGLang | fp8 | 2 | 8.58 | 0.052 | 0.466 | 32 (106) | 102 (×1.00) | 12.2 (×1.19) | 1,062,434 | 056-h100-sglang-fp8 |
+| H100 | vLLM | fp8 | 2 | 8.58 | 0.052 | 0.466 | 35 (106) | 168 (×1.31) | 13.4 (×1.19) | 1,149,168 | 017-h100-vllm-fp8 |
+| H100 | vLLM | bf16 | 3 | 12.87 | 0.078 | 0.698 | 26 (78) | 198 (×1.31) | 14.7 (×1.19) | 1,035,104 | 014-h100-vllm-bf16 |
 
 Not feasible: A10G SGLang bf16 (misses SLO: TTFT 522 ms at batch 1, TPOT 40.3 ms at batch 1); A10G vLLM bf16 (misses SLO: TTFT 446 ms at batch 1, TPOT 40.6 ms at batch 1); L4 SGLang bf16 (misses SLO: TTFT 592 ms at batch 1, TPOT 69.7 ms at batch 1); L4 vLLM bf16 (misses SLO: TTFT 563 ms at batch 1, TPOT 60.3 ms at batch 1); L4 SGLang fp8 (misses SLO: TTFT 404 ms at batch 1, TPOT 40.0 ms at batch 1); L4 vLLM fp8 (misses SLO: TTFT 438 ms at batch 1, TPOT 37.3 ms at batch 1); A10G SGLang awq-int4 (misses SLO: TTFT 496 ms at batch 1); A10G vLLM awq-int4 (misses SLO: TTFT 465 ms at batch 1); L4 SGLang awq-int4 (misses SLO: TTFT 742 ms at batch 1); L4 vLLM awq-int4 (misses SLO: TTFT 595 ms at batch 1).
 
@@ -421,9 +421,9 @@ Not feasible: A10G SGLang bf16 (misses SLO: TTFT 522 ms at batch 1, TPOT 40.3 ms
 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| H100 | vLLM | fp8 | 2 | 7.90 | 0.043 | 0.086 | 211 (256) | 122 (×1.31) | 16.4 (×1.19) | 1,149,168 | 017-h100-vllm-fp8 |
-| H100 | vLLM | bf16 | 3 | 11.85 | 0.064 | 0.129 | 124 (256) | 113 (×1.31) | 14.4 (×1.19) | 1,035,104 | 014-h100-vllm-bf16 |
-| H100 | SGLang | bf16 | 3 | 11.85 | 0.064 | 0.129 | 158 (256) | 84 (×1.00) | 18.4 (×1.19) | 951,951 | 053-h100-sglang-bf16 |
+| H100 | vLLM | fp8 | 2 | 8.58 | 0.047 | 0.093 | 211 (256) | 122 (×1.31) | 16.4 (×1.19) | 1,149,168 | 017-h100-vllm-fp8 |
+| H100 | vLLM | bf16 | 3 | 12.87 | 0.070 | 0.140 | 124 (256) | 113 (×1.31) | 14.4 (×1.19) | 1,035,104 | 014-h100-vllm-bf16 |
+| H100 | SGLang | bf16 | 3 | 12.87 | 0.070 | 0.140 | 158 (256) | 84 (×1.00) | 18.4 (×1.19) | 951,951 | 053-h100-sglang-bf16 |
 <!-- END GENERATED: recommend_examples -->
 
 ### Validation under real load
@@ -525,9 +525,9 @@ Once a model has been run, the recommender uses the measured curves. Every other
 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| A100-80GB | SGLang | bf16 | 1 | 2.50 | 0.108 | 0.542 | 47 (72) | 372 (×1.00) | 36.1 (×1.00) | 327,924 | predicted ² from 052-a100-80gb-sglang-bf16 |
-| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 51 (70) | 363 (×1.17) | 39.4 (×1.13) | 359,109 | predicted ² from 013-a100-80gb-vllm-bf16 |
-| A100-80GB | SGLang | fp8 | 1 | 2.50 | 0.108 | 0.542 | 33 (75) | 372 (×1.00) | 25.1 (×1.00) | 373,678 | predicted ² from 055-a100-80gb-sglang-fp8 |
+| A100-80GB | SGLang | bf16 | 1 | 2.69 | 0.117 | 0.584 | 47 (72) | 372 (×1.00) | 36.1 (×1.00) | 327,924 | predicted ² from 052-a100-80gb-sglang-bf16 |
+| A100-80GB | vLLM | bf16 | 1 | 2.69 | 0.117 | 0.584 | 51 (70) | 363 (×1.17) | 39.4 (×1.13) | 359,109 | predicted ² from 013-a100-80gb-vllm-bf16 |
+| A100-80GB | SGLang | fp8 | 1 | 2.69 | 0.117 | 0.584 | 33 (75) | 372 (×1.00) | 25.1 (×1.00) | 373,678 | predicted ² from 055-a100-80gb-sglang-fp8 |
 
 Not feasible: L4 vLLM bf16 (misses SLO: TPOT 68.3 ms at batch 1).
 
@@ -537,9 +537,9 @@ Not feasible: L4 vLLM bf16 (misses SLO: TPOT 68.3 ms at batch 1).
 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| 2× H100 | vLLM | bf16 | 1 | 7.90 | 0.343 | 1.714 | 41 (89) | 274 (×1.31) | 31.4 (×1.19) | 319,280 | 039-h100x2-vllm-qwen32b-bf16 |
-| H100 | vLLM | fp8 | 2 | 7.90 | 0.343 | 1.714 | 17 (67) | 229 (×1.31) | 25.5 (×1.19) | 147,328 | 037-h100-vllm-qwen32b-fp8 |
-| 2× H100 | SGLang | bf16 | 1 | 7.90 | 0.343 | 1.714 | 39 (92) | 184 (×1.00) | 29.9 (×1.19) | 282,715 | predicted ² from 053-h100-sglang-bf16 |
+| 2× H100 | vLLM | bf16 | 1 | 8.58 | 0.372 | 1.863 | 41 (89) | 274 (×1.31) | 31.4 (×1.19) | 319,280 | 039-h100x2-vllm-qwen32b-bf16 |
+| H100 | vLLM | fp8 | 2 | 8.58 | 0.372 | 1.863 | 17 (67) | 229 (×1.31) | 25.5 (×1.19) | 147,328 | 037-h100-vllm-qwen32b-fp8 |
+| 2× H100 | SGLang | bf16 | 1 | 8.58 | 0.372 | 1.863 | 39 (92) | 184 (×1.00) | 29.9 (×1.19) | 282,715 | predicted ² from 053-h100-sglang-bf16 |
 
 Not feasible: A100-80GB vLLM awq-int4 (queueing keeps p90 TTFT above target); A10G vLLM awq-int4 (misses SLO: TTFT 1089 ms at batch 1); L4 vLLM awq-int4 (misses SLO: TTFT 1442 ms at batch 1, TPOT 66.0 ms at batch 1).
 
@@ -549,9 +549,9 @@ Not feasible: A100-80GB vLLM awq-int4 (queueing keeps p90 TTFT above target); A1
 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| H100 | vLLM | bf16 | 1 | 3.95 | 0.171 | 0.857 | 57 (76) | 285 (×1.31) | 43.9 (×1.19) | 137,567 | predicted ² from 014-h100-vllm-bf16 |
-| H100 | vLLM | fp8 | 1 | 3.95 | 0.171 | 0.857 | 24 (151) | 163 (×1.31) | 18.3 (×1.19) | 441,835 | predicted ² from 017-h100-vllm-fp8 |
-| A100-80GB | vLLM | bf16 | 3 | 7.50 | 0.325 | 1.627 | 15 (30) | 228 (×1.17) | 34.1 (×1.13) | 143,574 | predicted ² from 013-a100-80gb-vllm-bf16 |
+| H100 | vLLM | bf16 | 1 | 4.29 | 0.186 | 0.931 | 57 (76) | 285 (×1.31) | 43.9 (×1.19) | 137,567 | predicted ² from 014-h100-vllm-bf16 |
+| H100 | vLLM | fp8 | 1 | 4.29 | 0.186 | 0.931 | 24 (151) | 163 (×1.31) | 18.3 (×1.19) | 441,835 | predicted ² from 017-h100-vllm-fp8 |
+| A100-80GB | vLLM | bf16 | 3 | 8.07 | 0.350 | 1.751 | 15 (30) | 228 (×1.17) | 34.1 (×1.13) | 143,574 | predicted ² from 013-a100-80gb-vllm-bf16 |
 
 ² never run for this model: curves transferred from the named Qwen2.5-7B run (see "Predicting models we never benchmarked" in docs/benchmarks.md).
 
@@ -559,9 +559,9 @@ Not feasible: A100-80GB vLLM awq-int4 (queueing keeps p90 TTFT above target); A1
 
 | GPU | Engine | Quant | Replicas | $/hr | $/1M tokens (in+out) | $/1M output tokens | Busy slots (max_num_seqs) | TTFT ms p90 (× margin) | TPOT ms (× margin) | KV cache tokens | Run |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| A100-40GB | vLLM | bf16 | 1 | 2.10 | 0.091 | 0.455 | 36 (99) | 182 (×1.25) | 27.6 (×1.28) | 168,323 | predicted ² from 012-a100-40gb-vllm-bf16 |
-| A100-80GB | vLLM | bf16 | 1 | 2.50 | 0.108 | 0.542 | 22 (139) | 150 (×1.17) | 16.9 (×1.13) | 467,986 | predicted ² from 013-a100-80gb-vllm-bf16 |
-| L4 | vLLM | fp8 | 4 | 3.20 | 0.139 | 0.694 | 12 (23) | 228 (×1.30) | 35.8 (×1.02) | 95,355 | predicted ² from 015-l4-vllm-fp8 |
+| A100-40GB | vLLM | bf16 | 1 | 2.19 | 0.095 | 0.475 | 36 (99) | 182 (×1.25) | 27.6 (×1.28) | 168,323 | predicted ² from 012-a100-40gb-vllm-bf16 |
+| A100-80GB | vLLM | bf16 | 1 | 2.69 | 0.117 | 0.584 | 22 (139) | 150 (×1.17) | 16.9 (×1.13) | 467,986 | predicted ² from 013-a100-80gb-vllm-bf16 |
+| L4 | vLLM | fp8 | 4 | 2.97 | 0.129 | 0.644 | 12 (23) | 228 (×1.30) | 35.8 (×1.02) | 95,355 | predicted ² from 015-l4-vllm-fp8 |
 
 ² never run for this model: curves transferred from the named Qwen2.5-7B run (see "Predicting models we never benchmarked" in docs/benchmarks.md).
 <!-- END GENERATED: recommend_other_models -->
@@ -887,21 +887,26 @@ Across 25 measured TTFT points and 40 decode-step points, the median |error| is 
   every expert. The offline bench feeds random token ids, and on such input the router keeps
   choosing a few experts.
 
-### Random prompts vs real text
+### Random prompts vs English text
 
-The `vllm-text` suite runs the same grid with prompts cut at random offsets from real English
-text: the TinyStories validation split, pinned to a dataset revision. Decode step in ms:
+The `vllm-text` suite runs the same grid with prompts cut at random offsets from English
+text: the validation split of [TinyStories](https://huggingface.co/datasets/roneneldan/TinyStories),
+pinned to a dataset revision. These are short stories generated by GPT-3.5 and GPT-4 with a small
+vocabulary, not human writing or real user prompts. Decode step in ms:
 
 | Setup | Batch 1 | Batch 32 | Batch 128 | Read every expert once |
 |---|---:|---:|---:|---:|
 | Qwen3-30B-A3B, H100 BF16: random (079) / text (080) | 4.3 / 4.3 | 9.1 / 12.7 | 12.8 / 20.0 | 18.2 |
 | OLMoE-1B-7B, A100-80GB BF16: random (078) / text (081) | 2.8 / 2.8 | 6.6 / 10.0 | 16.1 / 16.3 | 6.8 |
 
-With real text the large batch reads every expert, as uniform routing assumes. Mid-size batches
-still touch fewer experts than uniform routing predicts (12.7 ms at batch 32 against a roofline
+The gap depends on the model and the batch size. At batch 128 random tokens cut the decode step by
+36% on Qwen3-30B-A3B but only 1% on OLMoE; at batch 32 they cut it by 28% and 34%.
+
+With text the large batch takes long enough to read every expert, as uniform routing assumes.
+Mid-size batches still touch fewer experts than uniform routing predicts (12.7 ms at batch 32 against a roofline
 of 19.5), because tokens of related text pick overlapping experts. TinyStories is unusually
 uniform, so varied traffic probably sits between the two; the planner keeps uniform routing,
-the safe bound. MoE models are now benchmarked with real text only. Their random-prompt runs
+the safe bound. MoE models are now benchmarked with this text only. Their random-prompt runs
 stay in `results/` but are not used for planning.
 
 ### An MoE correction, tested on held-out setups
@@ -916,7 +921,7 @@ fitted on runs 080–081 (`transfer.moe_fit`):
     decode step(B) = roofline(B), experts read under uniform routing, + c
 
 The fitted values were c1 = 1.19, c0 = 0.7 ms, jump = 14.3 ms, and c = 1.6 ms. Predictions for
-three setups with no real-text run were frozen in `predictions/transfer-moe-text.json` before
+three setups with no text run were frozen in `predictions/transfer-moe-text.json` before
 runs 082–084:
 
 <!-- BEGIN GENERATED: transfer_check_moe_text -->
@@ -940,7 +945,7 @@ Across 15 measured TTFT points and 23 decode-step points, the median |error| is 
   under-predicted by up to 28% (the fixed cost differs by GPU). Mid-size batches were
   over-predicted by up to 56%, from uniform routing.
 
-**What the planner does now.** The correction is refitted on all five real-text runs
+**What the planner does now.** The correction is refitted on all five text runs
 (c1 = 0.98, c0 = 0.6 ms, jump = 23.3 ms, c = 2.0 ms). On top of the per-GPU serve margins it
 adds two MoE safety factors, each the worst under-prediction when every run is predicted by a
 fit of the other four: ×2.03 on TTFT and ×1.38 on TPOT. MoE recommendations are therefore
@@ -960,7 +965,7 @@ before GitHub's timeout, so a stuck run still records what it cost.
 
 Step 9 left MoE recommendations with large safety factors (×2.03 on TTFT, ×1.38 on TPOT) learned
 from offline runs only. This step load-tests the recommender's top single-GPU pick for four MoE
-workloads under `vllm serve`. Prompts are real text, from vLLM's own
+workloads under `vllm serve`. Prompts are English text, from vLLM's own
 `create_txt_slices_dataset` cutting the pinned TinyStories text to each request's length.
 Predictions were frozen in `predictions/serve-moe.json` before the runs. The margin column is the
 per-GPU serve margin times the MoE factor.
@@ -995,7 +1000,7 @@ image now installs pandas, and 089–092 reran them with the same parameters ($1
 **What the planner does now.**
 
 - MoE plans no longer carry the offline factors. `transfer.MoEFit` still reports them.
-- Real-text serve runs of MoE models join the serve calibration like any other model's. That
+- Text-prompt serve runs of MoE models join the serve calibration like any other model's. That
   moved the shared serving overhead from 42.0 to 36.6 ms, and the per-GPU p90 margins by
   +0.01–0.04 (H100 ×1.29 → ×1.31). No MoE run raised a margin.
 - MoE plans got cheaper. Long-context Qwen3-30B-A3B went from 8 × H100 FP8 ($31.59/hr) to

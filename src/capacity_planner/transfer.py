@@ -73,7 +73,7 @@ TARGETS = (
 )
 
 
-# Mixture-of-experts correction (step 9), fitted on the real-text ("vllm-text") runs of MoE
+# Mixture-of-experts correction (step 9), fitted on the English-text ("vllm-text") runs of MoE
 # models. The dense Qwen-7B corrections fit MoE poorly: decode had a fixed cost the dense fit
 # lacks, and prefill above 512 tokens jumped by a step dense models don't show. A guess at
 # why, not checked: 512 tokens is vLLM's largest CUDA-graph capture size, and an MoE layer
@@ -138,7 +138,7 @@ def moe_fit(results: list[dict] | None = None) -> MoEFit | None:
 
 
 def _moe_fit_points(points) -> MoEFit | None:
-    """Least squares over every real-text MoE run: TTFT minus roofline memory time against
+    """Least squares over every English-text MoE run: TTFT minus roofline memory time against
     (1, roofline compute, [p > 512]); the decode constant is the median gap at batch <= 4,
     where routing touches the fewest experts and the uniform-routing roofline is tightest."""
     X: list[list[float]] = []
@@ -359,8 +359,8 @@ MOE_TARGETS = (
     Target("OLMoE-1B-7B-Instruct", "A100-80GB", "bf16"),
 )
 MOE_PREDICTIONS = PREDICTIONS.parent / "transfer-moe.json"
-# Hold-out check of the MoE correction: setups with no real-text run, predicted from the
-# correction fitted on runs 080-081 and checked against new real-text runs.
+# Hold-out check of the MoE correction: setups with no English-text run, predicted from the
+# correction fitted on runs 080-081 and checked against new English-text runs.
 MOE_TEXT_TARGETS = (
     Target("Qwen3-30B-A3B-Instruct", "H100", "fp8"),
     Target("Qwen3-30B-A3B-Instruct", "A100-80GB", "bf16"),

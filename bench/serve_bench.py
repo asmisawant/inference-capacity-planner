@@ -65,7 +65,7 @@ def keep(res: dict) -> dict:
 
 
 def text_dataset(model: str, prompt: int, output: int, num_prompts: int, range_ratio: float, out_dir: str) -> str:
-    """JSONL of real-text prompts for vllm bench serve's custom dataset, from vLLM's own
+    """JSONL of English-text prompts for vllm bench serve's custom dataset, from vLLM's own
     create_txt_slices_dataset: windows of the pinned TinyStories text at random offsets, with
     lengths drawn as for its random dataset. Sent as text, a prompt can re-tokenize to a few
     tokens more or less than its window; the detailed results record what was sent."""
@@ -84,7 +84,7 @@ def bench(model: str, prompt: int, output: int, num_prompts: int, rps: float, ou
           range_ratio: float = 0.0, text: bool = False, prefix: int = 0, seed: int = 0,
           burstiness: float = 1.0) -> dict:
     """vLLM's load tool: lengths uniform in [L (1 - r), L (1 + r)] (0: fixed). With text,
-    prompts are real text (text_dataset) instead of random token ids. With a prefix, every
+    prompts are English text (text_dataset) instead of random token ids. With a prefix, every
     prompt is the same `prefix` random tokens followed by its own prompt - prefix (spread by r)."""
     if text:
         if prefix:
@@ -155,7 +155,7 @@ def main() -> None:
     ap.add_argument("--output", type=int, required=True)
     ap.add_argument("--rps", type=float, required=True)
     ap.add_argument("--range-ratio", type=float, default=0.0, help="lengths uniform in [L (1 - r), L (1 + r)]")
-    ap.add_argument("--prompts", choices=("random", "text"), default="random", help="text: real-text prompts (vLLM only)")
+    ap.add_argument("--prompts", choices=("random", "text"), default="random", help="text: English-text prompts (vLLM only)")
     ap.add_argument("--burstiness", type=float, default=1.0,
                     help="gamma-distributed gaps between arrivals with this shape (1: Poisson; < 1: bursty)")
     ap.add_argument("--prefix-len", type=int, default=0,
@@ -176,7 +176,7 @@ def main() -> None:
                                  burstiness=args.burstiness)
     else:
         if args.prompts == "text" or args.prefix_len or args.burstiness != 1.0:
-            raise SystemExit("real-text prompts, shared prefixes and bursty arrivals are wired for vLLM only")  # same request settings as bench/sglang_bench.py; memory fraction is SGLang's default
+            raise SystemExit("English-text prompts, shared prefixes and bursty arrivals are wired for vLLM only")  # same request settings as bench/sglang_bench.py; memory fraction is SGLang's default
         serve = [
             sys.executable, "-m", "sglang.launch_server", "--model-path", model, "--port", str(PORT),
             "--context-length", str(MAX_MODEL_LEN), "--max-running-requests", str(args.max_num_seqs),

@@ -35,8 +35,8 @@ def test_datasheet_values():
 
 
 def test_prices_derived_from_modal_per_second_rates():
-    assert get_gpu("H100").price_per_hour == pytest.approx(0.001097 * 3600)
-    assert get_gpu("L4").price_per_hour == pytest.approx(0.000222 * 3600)
+    assert get_gpu("H100").price_per_hour == pytest.approx(0.001192 * 3600)
+    assert get_gpu("L4").price_per_hour == pytest.approx(0.000206 * 3600)
 
 
 def test_unit_conversions():

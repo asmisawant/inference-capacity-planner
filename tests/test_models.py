@@ -216,3 +216,46 @@ def test_offline_is_one_line(monkeypatch, tmp_path):
     monkeypatch.setenv("CAPACITY_PLANNER_CACHE", str(tmp_path))
     with pytest.raises(M.HubError, match="could not reach huggingface.co"):
         M.load_model("owner/model")
+
+
+@pytest.mark.parametrize("change, why", [
+    ({"architectures": ["BertForMaskedLM"]}, "not a text-generation"),
+    ({"layer_types": ["full_attention", "linear_attention"]}, "standard attention"),
+    ({"mamba_d_state": 16, "attn_layer_period": 8}, "standard attention"),
+    ({"hidden_act": "relu2"}, "without a gate"),
+    ({"model_type": "starcoder2"}, "without a gate"),
+    ({"quantization_config": {"quant_method": "awq"}}, "already-quantized checkpoint (awq)"),
+    ({"moe_num_experts": 64, "moe_k": 3}, "unrecognized mixture-of-experts"),
+    ({"num_experts": 8, "moe_topk": [2, 2]}, "differ by layer"),
+    ({"intermediate_size": [1, 2]}, "one positive integer"),
+])
+def test_configs_the_formulas_would_get_wrong_are_refused(change, why):
+    with pytest.raises(M.UnsupportedModel) as e:
+        M.ModelSpec.from_hf_config("m", {**LLAMA_8B, **change})
+    assert why in str(e.value)
+
+
+def test_config_variants():
+    base = M.ModelSpec.from_hf_config("m", LLAMA_8B)
+    same = {"num_experts": 1, "layer_types": ["full_attention"], "num_local_experts": 0, "quantization_config": None}
+    assert M.ModelSpec.from_hf_config("m", {**LLAMA_8B, **same}) == base
+    heads = M.ModelSpec.from_hf_config("m", {**LLAMA_8B, "num_key_value_heads": None})
+    assert heads.num_kv_heads == LLAMA_8B["num_attention_heads"]
+    no_tie = {k: v for k, v in LLAMA_8B.items() if k != "tie_word_embeddings"}
+    assert M.ModelSpec.from_hf_config("m", {**no_tie, "model_type": "gemma2"}).lm_head_params == 0
+    assert M.ModelSpec.from_hf_config("m", {**no_tie, "model_type": "llama"}).lm_head_params > 0
+
+
+def test_shared_expert_count_and_leading_dense_layers():
+    """GLM-4.5-Air (zai-org/GLM-4.5-Air config): about 106B parameters, 12B active."""
+    m = M.ModelSpec.from_hf_config("glm", {
+        "architectures": ["Glm4MoeForCausalLM"], "model_type": "glm4_moe", "hidden_size": 4096, "head_dim": 128,
+        "intermediate_size": 10944, "moe_intermediate_size": 1408, "num_hidden_layers": 46, "num_attention_heads": 96,
+        "num_key_value_heads": 8, "vocab_size": 151552, "max_position_embeddings": 131072, "attention_bias": True,
+        "n_routed_experts": 128, "num_experts_per_tok": 8, "n_shared_experts": 1, "first_k_dense_replace": 1,
+        "tie_word_embeddings": False,
+    })
+    assert (m.moe_layers, m.shared_expert_intermediate_size) == (45, 1408)
+    assert m.total_params == pytest.approx(106e9, rel=0.02)
+    # The published 12B active leaves out the token embedding and output head.
+    assert m.active_params - 2 * m.vocab_size * m.hidden_size == pytest.approx(12e9, rel=0.03)

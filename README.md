@@ -21,8 +21,8 @@ recommends:
 
 - the GPU and how many replicas;
 - the serving engine (vLLM or SGLang) and quantization (BF16, FP8 or AWQ int4);
-- the engine settings: batch size (`max_num_seqs`), GPUs per replica (tensor parallelism)
-  and the KV-cache size that leaves;
+- the engine settings: batch size (`max_num_seqs`), context length and GPUs per replica (tensor
+  parallelism), and the KV-cache size that leaves;
 - the cost per hour and per million tokens.
 
 Its predictions come from a roofline model of each GPU, corrected with real benchmarks:
@@ -65,7 +65,7 @@ Qwen2.5-7B-Instruct: 1024-token prompts, 256-token outputs, 5 requests/s, TTFT â
 
 Not feasible: L4 SGLang bf16 (misses SLO: TPOT 68.3 ms at batch 1); L4 vLLM bf16 (misses SLO: TPOT 59.0 ms at batch 1).
 
-Recommended: 1 x A100-40GB, vLLM 0.30.0, quant=bf16, tensor_parallel_size=1, max_num_seqs=76, gpu_memory_utilization=0.92; KV cache 360,528 tokens/replica; $2.19/hr, $0.095 per 1M tokens
+Recommended: 1 x A100-40GB, vLLM 0.30.0, quant=bf16, tensor_parallel_size=1, max_num_seqs=76, gpu_memory_utilization=0.92, max_model_len=4096; KV cache 360,528 tokens/replica; $2.19/hr, $0.095 per 1M tokens
 ```
 <!-- END GENERATED: quickstart -->
 
@@ -143,17 +143,24 @@ All predictions in those checks were committed before the GPU runs that tested t
 ## What it covers, and what it doesn't
 
 - **GPUs:** L4, A10G, A100 40/80 GB and H100, at Modal's on-demand prices (`capacity-planner gpus`).
-- **Engines:** vLLM 0.30.0 and SGLang 0.5.21. Prefix caching is planned on only for a
+- **Engines:** vLLM 0.30.0 and SGLang 0.5.21, the versions benchmarked. Both release often, and a
+  newer version can be faster or slower than planned here. Prefix caching is planned on only for a
   shared prefix you give (`--prefix-len`); its load tests so far are vLLM-only (step 11).
-- **Models:** decoder-only transformers, dense or mixture-of-experts (Mixtral, Qwen-MoE,
+- **Models:** decoder-only transformers with standard attention and gated MLPs, dense (Llama,
+  Mistral, Qwen2/3, Gemma 1/2, Phi-3, Granite) or mixture-of-experts (Mixtral, Qwen-MoE,
   OLMoE, Granite-MoE). MoE plans are vLLM-only and use one GPU per replica: splitting an
   MoE model across GPUs ran far slower than modelled (steps 9â€“10 in
-  [docs/benchmarks.md](https://github.com/asmisawant/inference-capacity-planner/blob/main/docs/benchmarks.md)). DeepSeek-style latent attention, natively MXFP4 checkpoints
-  (gpt-oss) and multimodal configs are refused, not guessed.
+  [docs/benchmarks.md](https://github.com/asmisawant/inference-capacity-planner/blob/main/docs/benchmarks.md)). DeepSeek-style latent attention, hybrid
+  models with linear-attention or state-space layers (Qwen3-Next, Jamba), already-quantized
+  checkpoints (including gpt-oss) and multimodal configs are refused, not guessed. An architecture the
+  planner doesn't know, but that looks standard, is planned with a warning.
 - **Traffic:** random (Poisson) or bursty (`--burstiness`) arrivals with fixed or mixed prompt
   and output lengths. Load that varies over the day is planned at the peak rate you give.
   A prompt prefix shared by every request is cached and held once (`--prefix-len`); partly
   shared prefixes (several system prompts, multi-turn chat) are not modelled yet.
+- **Setups:** up to 2 GPUs per replica (A100 and H100). AWQ is planned only for Qwen2.5-7B and
+  Qwen2.5-32B, whose AWQ checkpoints are known. Replies of only a few tokens are planned
+  pessimistically, because each prompt's processing time is spread over its output tokens.
 - **Quality:** FP8 and AWQ are treated as acceptable when cheaper. Check model quality
   for your task before using them.
 

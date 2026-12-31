@@ -156,7 +156,7 @@ BURST_CHECK = (
 )
 BURST_CHECK_PREDICTIONS = PREDICTIONS_DIR / "serve-burst.json"
 
-# Runs 101-103 measured p90 TTFT 21-40% above the frozen predictions: the Poisson halving for
+# The frozen predictions for runs 101-103 were 21-40% below the measured p90 TTFT: the Poisson halving for
 # fixed-length service was kept under bursts, where Kingman / Allen-Cunneen give (ca2 + 1) /
 # (ca2 + cs2) instead (recommend.service_factor). Two checks the corrected model wasn't fitted
 # on: the failed setup (A100-80GB chat) at its new answer, and the tight long-context pick.

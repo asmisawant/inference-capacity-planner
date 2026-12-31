@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from importlib import resources
@@ -29,6 +31,95 @@ REQUIRED_KEYS = (
     "hidden_size", "intermediate_size", "num_hidden_layers", "num_attention_heads", "vocab_size",
     "max_position_embeddings",
 )
+# Shared experts, as a count of extra experts every token runs (GLM-4-MoE, EXAONE-MoE).
+SHARED_EXPERT_COUNT_KEYS = ("n_shared_experts", "num_shared_experts")
+SHARED_EXPERT_SIZE_KEYS = ("shared_expert_intermediate_size", "shared_intermediate_size")
+# Activations of plain two-matrix MLPs. The gated MLPs modelled here have three.
+UNGATED_ACTIVATIONS = {"gelu", "gelu_new", "gelu_fast", "relu", "relu2", "xielu"}
+UNGATED_MODEL_TYPES = {"starcoder2", "gpt_neox", "phi", "persimmon", "nemotron"}
+ATTENTION_LAYER_TYPES = {"full_attention", "sliding_attention", "chunked_attention", "attention"}
+STATE_SPACE_KEY = re.compile(r"^(n_)?mamba_|^ssm_|^linear_(num|conv|key|value|attn)_|^attn_(layer_period|type_list)$|^conv_L_cache$")
+# Hugging Face model types whose structure these formulas were checked against. Another type
+# that passes every check below is planned too, with a note (see architecture_note).
+KNOWN_MODEL_TYPES = {
+    "llama", "mistral", "ministral", "ministral3", "mixtral", "qwen2", "qwen2_moe", "qwen3", "qwen3_moe",
+    "olmo", "olmo2", "olmo3", "olmoe", "granite", "granitemoe", "granitemoeshared", "granitemoehybrid",
+    "gemma", "gemma2", "gemma3_text", "phi3", "phimoe", "cohere", "cohere2", "glm", "glm4", "glm4_moe",
+    "smollm3", "internlm3", "ernie4_5", "stablelm", "minimax_m2", "cwm",
+}
+# Types that share the embedding with lm_head unless their config says otherwise.
+TIED_BY_DEFAULT = {"gemma", "gemma2", "gemma3_text", "cohere", "cohere2", "ernie4_5", "smollm3"}
+
+
+def _check_supported(name: str, cfg: dict) -> None:
+    """Refuse configs the formulas would get wrong, rather than guess."""
+    if cfg.get("kv_lora_rank"):
+        raise UnsupportedModel(f"{name}: multi-head latent attention (DeepSeek MLA) is not modelled yet")
+    method = str((cfg.get("quantization_config") or {}).get("quant_method", "")).lower()
+    if method == "mxfp4":
+        raise UnsupportedModel(f"{name}: natively MXFP4-quantized checkpoints (e.g. gpt-oss) are not modelled yet")
+    if cfg.get("quantization_config"):
+        raise UnsupportedModel(
+            f"{name}: already-quantized checkpoint ({method or 'unknown method'}). Give the original BF16 "
+            "model's repo id: the planner considers quantized versions of it itself"
+        )
+    if "text_config" in cfg:
+        raise UnsupportedModel(f"{name}: multimodal configs (text_config) are not modelled yet")
+    missing = [k for k in REQUIRED_KEYS if k not in cfg]
+    if missing:
+        raise UnsupportedModel(
+            f"{name}: not a standard decoder-only transformer config (missing {', '.join(missing)})"
+        )
+    archs = cfg.get("architectures") or []
+    if cfg.get("is_encoder_decoder") or (archs and not any(a.endswith(("ForCausalLM", "LMHeadModel")) for a in archs)):
+        raise UnsupportedModel(f"{name}: not a text-generation (decoder-only) model ({', '.join(archs)})")
+    other = sorted({str(t) for t in cfg.get("layer_types") or []} - ATTENTION_LAYER_TYPES)
+    state = [] if cfg.get("layer_types") else [k for k in cfg if STATE_SPACE_KEY.match(k) and cfg[k]]
+    if other or state:
+        raise UnsupportedModel(
+            f"{name}: layers other than standard attention ({', '.join(other or state[:3])}) are not modelled yet"
+        )
+    act = cfg.get("hidden_act") or cfg.get("hidden_activation")
+    if cfg.get("model_type") in UNGATED_MODEL_TYPES or act in UNGATED_ACTIVATIONS:
+        raise UnsupportedModel(f"{name}: MLPs without a gate (activation {act}) are not modelled")
+    if cfg.get("mlp_bias"):
+        raise UnsupportedModel(f"{name}: MLP biases are not modelled")
+    bad = [k for k in REQUIRED_KEYS if isinstance(cfg[k], bool) or not isinstance(cfg[k], int) or cfg[k] < 1]
+    if bad:
+        raise UnsupportedModel(f"{name}: expected one positive integer for {', '.join(bad)}")
+
+
+def _experts(name: str, cfg: dict) -> dict:
+    """The mixture-of-experts fields of a ModelSpec; empty for a dense model."""
+    def first(keys):
+        return next((cfg[k] for k in keys if cfg.get(k)), 0)
+
+    n, k = first(EXPERT_COUNT_KEYS), first(EXPERTS_PER_TOKEN_KEYS)
+    if n == 1:  # one "expert" is a dense MLP
+        return {}
+    if not n:
+        odd = [x for x in cfg if ("expert" in x or x.startswith("moe_")) and cfg[x] and not isinstance(cfg[x], bool)]
+        if odd:
+            raise UnsupportedModel(f"{name}: unrecognized mixture-of-experts config ({', '.join(sorted(odd)[:3])})")
+        return {}
+    if not k:
+        raise UnsupportedModel(f"{name}: mixture-of-experts config without experts per token")
+    size = cfg.get("moe_intermediate_size") or cfg["intermediate_size"]
+    shared, count = first(SHARED_EXPERT_SIZE_KEYS), first(SHARED_EXPERT_COUNT_KEYS)
+    step, dense_first = cfg.get("decoder_sparse_step") or 1, cfg.get("first_k_dense_replace") or 0
+    if not all(isinstance(x, int) for x in (n, k, size, shared, count, step, dense_first)):
+        raise UnsupportedModel(f"{name}: mixture-of-experts settings that differ by layer are not modelled")
+    dense_only = set(cfg.get("mlp_only_layers") or [])
+    return dict(
+        num_experts=n,
+        experts_per_token=k,
+        expert_intermediate_size=size,
+        shared_expert_intermediate_size=shared or count * size,
+        moe_layers=sum(
+            1 for i in range(cfg["num_hidden_layers"])
+            if i >= dense_first and i not in dense_only and (i + 1) % step == 0
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -57,44 +148,16 @@ class ModelSpec:
     @classmethod
     def from_hf_config(cls, name: str, cfg: dict) -> "ModelSpec":
         """Decoder-only transformer with GQA attention and gated (SwiGLU) MLPs, dense or
-        mixture-of-experts (Mixtral, Qwen2/3-MoE, OLMoE, Granite-MoE style)."""
-        if cfg.get("kv_lora_rank"):
-            raise UnsupportedModel(f"{name}: multi-head latent attention (DeepSeek MLA) is not modelled yet")
-        qc = cfg.get("quantization_config") or {}
-        if str(qc.get("quant_method", "")).lower() == "mxfp4":
-            raise UnsupportedModel(f"{name}: natively MXFP4-quantized checkpoints (e.g. gpt-oss) are not modelled yet")
-        if "text_config" in cfg:
-            raise UnsupportedModel(f"{name}: multimodal configs (text_config) are not modelled yet")
-        missing = [k for k in REQUIRED_KEYS if k not in cfg]
-        if missing:
-            raise UnsupportedModel(
-                f"{name}: not a standard decoder-only transformer config (missing {', '.join(missing)})"
-            )
-        if cfg.get("mlp_bias"):
-            raise UnsupportedModel(f"{name}: MLP biases are not modelled")
-        archs = cfg.get("architectures", [])
+        mixture-of-experts (Mixtral, Qwen2/3-MoE, OLMoE, Granite-MoE, GLM-4-MoE style)."""
+        _check_supported(name, cfg)
+        archs = cfg.get("architectures") or []
         if "attention_bias" in cfg:
             qkv_bias = bool(cfg["attention_bias"])
         else:  # Qwen2 configs don't carry the flag; their q/k/v projections have biases
             qkv_bias = any(a.startswith("Qwen2") for a in archs)
-        n_experts = next((int(cfg[k]) for k in EXPERT_COUNT_KEYS if cfg.get(k)), 0)
-        moe = {}
-        if n_experts:
-            k = next((int(cfg[x]) for x in EXPERTS_PER_TOKEN_KEYS if cfg.get(x)), 0)
-            if not k:
-                raise UnsupportedModel(f"{name}: mixture-of-experts config without experts per token")
-            step = int(cfg.get("decoder_sparse_step") or 1)
-            dense_only = set(cfg.get("mlp_only_layers") or [])
-            layers = cfg["num_hidden_layers"]
-            moe = dict(
-                num_experts=n_experts,
-                experts_per_token=k,
-                expert_intermediate_size=int(cfg.get("moe_intermediate_size") or cfg["intermediate_size"]),
-                shared_expert_intermediate_size=int(cfg.get("shared_expert_intermediate_size") or 0),
-                moe_layers=sum(1 for i in range(layers) if i not in dense_only and (i + 1) % step == 0),
-            )
+        moe = _experts(name, cfg)
         head_dim = cfg.get("head_dim") or cfg["hidden_size"] // cfg["num_attention_heads"]
-        kv_heads = cfg.get("num_key_value_heads", cfg["num_attention_heads"])
+        kv_heads = cfg.get("num_key_value_heads") or cfg["num_attention_heads"]
         if any(a.startswith("Qwen3") for a in archs):  # per-head q_norm and k_norm
             qk_norm = 2 * head_dim
         elif any(a.startswith("Olmoe") or a.startswith("Olmo2") for a in archs):  # over the full q and k
@@ -107,10 +170,10 @@ class ModelSpec:
             intermediate_size=cfg["intermediate_size"],
             num_layers=cfg["num_hidden_layers"],
             num_heads=cfg["num_attention_heads"],
-            num_kv_heads=cfg.get("num_key_value_heads", cfg["num_attention_heads"]),
+            num_kv_heads=kv_heads,
             vocab_size=cfg["vocab_size"],
             max_position_embeddings=cfg["max_position_embeddings"],
-            tie_word_embeddings=cfg.get("tie_word_embeddings", False),
+            tie_word_embeddings=cfg.get("tie_word_embeddings", cfg.get("model_type") in TIED_BY_DEFAULT),
             qkv_bias=qkv_bias,
             head_dim_override=cfg.get("head_dim"),
             qk_norm_params_per_layer=qk_norm,
@@ -297,7 +360,7 @@ def fetch_hub_config(repo: str, revision: str = "main") -> dict:
     path = cache_dir() / "hub" / repo.replace("/", "--") / revision / "config.json"
     if path.exists():
         return json.loads(path.read_text())
-    req = urllib.request.Request(HUB_URL.format(repo=repo, revision=revision))
+    req = urllib.request.Request(HUB_URL.format(repo=urllib.parse.quote(repo), revision=revision))
     token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
@@ -309,7 +372,7 @@ def fetch_hub_config(repo: str, revision: str = "main") -> dict:
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
                 raise PermissionError(
-                    f"{repo} is gated or private: accept its license on huggingface.co and set HF_TOKEN"
+                    f"{repo} is gated, private or misspelled: check the name, accept any license on huggingface.co, and set HF_TOKEN"
                 ) from None
             if e.code == 404:
                 raise KeyError(f"no config.json for {repo!r} on the Hugging Face Hub") from None
@@ -334,6 +397,18 @@ def model_config(entry: ModelEntry) -> dict:
 def load_model(name: str = DEFAULT_MODEL) -> ModelSpec:
     entry = resolve_model(name)
     return ModelSpec.from_hf_config(entry.name, model_config(entry))
+
+
+def architecture_note(name: str) -> str | None:
+    """A warning for a Hub model whose architecture passed the checks but isn't a known one."""
+    entry = resolve_model(name)
+    kind = model_config(entry).get("model_type")
+    if entry.file or kind in KNOWN_MODEL_TYPES:
+        return None
+    return (
+        f"Architecture {kind!r} has not been checked against the planner's formulas: it is planned as a "
+        "standard transformer (grouped-query attention, gated MLPs), which may be wrong."
+    )
 
 
 def is_benchmarked(name: str) -> bool:
